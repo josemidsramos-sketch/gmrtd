@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"math/big"
 	"testing"
 	"time"
@@ -275,5 +276,34 @@ func TestVerifyCscaChainBacktracksAcrossMultipleIssuerCandidates(t *testing.T) {
 	}
 	if len(path) != 1 || !bytes.Equal(path[0], root.der) {
 		t.Fatalf("returned path does not end at the explicit root")
+	}
+}
+
+
+func TestVerifyCscaChainRejectsUnknownCriticalExtension(t *testing.T) {
+	root := makeCscaTestCert(t, "root", nil, cscaCAOptions(0))
+
+	// Re-issue the same root key and subject with an unknown critical extension.
+	// The certificate remains correctly self-signed, but a strict CSCA profile
+	// validator must reject an extension it cannot interpret.
+	rootTemplate := *root.cert
+	rootTemplate.ExtraExtensions = append(rootTemplate.ExtraExtensions, pkix.Extension{
+		Id:       asn1.ObjectIdentifier{1, 2, 3, 4, 999},
+		Critical: true,
+		Value:    []byte{0x05, 0x00},
+	})
+	rootDER, err := x509.CreateCertificate(rand.Reader, &rootTemplate, &rootTemplate, &root.key.PublicKey, root.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root.cert, err = x509.ParseCertificate(rootDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root.der = rootDER
+
+	leaf := makeCscaTestCert(t, "leaf", &root, cscaCAOptions(0))
+	if _, err := VerifyCscaChain(cscaConfig(), leaf.der, nil, root.der, CscaChainOptions{}); err == nil {
+		t.Fatal("expected unknown critical extension rejection")
 	}
 }
