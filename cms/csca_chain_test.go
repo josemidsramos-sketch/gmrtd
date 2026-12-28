@@ -215,10 +215,24 @@ func TestVerifyCscaChainEnforcesResourceLimits(t *testing.T) {
 
 func TestVerifyCscaChainRejectsAKISKIMismatch(t *testing.T) {
 	root := makeCscaTestCert(t, "root", nil, cscaCAOptions(0))
-	leafOptions := cscaCAOptions(0)
-	leafOptions.authorityKeyID = []byte{0xde, 0xad, 0xbe, 0xef}
-	leaf := makeCscaTestCert(t, "leaf", &root, leafOptions)
-	if _, err := VerifyCscaChain(cscaConfig(), leaf.der, nil, root.der, CscaChainOptions{}); err == nil {
+	leaf := makeCscaTestCert(t, "leaf", &root, cscaCAOptions(0))
+
+	// x509.CreateCertificate derives the child's AKI from the signing parent's
+	// SubjectKeyId, ignoring a supplied template AuthorityKeyId. Build a second,
+	// validly self-signed certificate with the same subject and public key but a
+	// different SKI. The leaf signature remains valid under the same public key,
+	// while its AKI no longer matches the configured anchor's SKI.
+	alternateRootTemplate := *root.cert
+	alternateRootTemplate.SubjectKeyId = []byte{0xde, 0xad, 0xbe, 0xef}
+	alternateRootTemplate.AuthorityKeyId = nil
+	alternateRootDER, err := x509.CreateCertificate(rand.Reader, &alternateRootTemplate, &alternateRootTemplate, &root.key.PublicKey, root.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(root.cert.SubjectKeyId, alternateRootTemplate.SubjectKeyId) {
+		t.Fatal("test setup error: alternate root SKI must differ")
+	}
+	if _, err := VerifyCscaChain(cscaConfig(), leaf.der, nil, alternateRootDER, CscaChainOptions{}); err == nil {
 		t.Fatal("expected AKI/SKI mismatch rejection")
 	}
 }
