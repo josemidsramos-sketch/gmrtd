@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func signedTestBundle(t *testing.T, sequence uint64, issuedAt, expiresAt time.Time) ([]byte, []byte, []byte, ed25519.PublicKey) {
+func signedTestBundle(t *testing.T, sequence uint64, issuedAt, expiresAt time.Time) ([]byte, []byte, []byte, ed25519.PublicKey, ed25519.PrivateKey) {
 	t.Helper()
 
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -32,12 +32,12 @@ func signedTestBundle(t *testing.T, sequence uint64, issuedAt, expiresAt time.Ti
 		t.Fatal(err)
 	}
 
-	return raw, ed25519.Sign(priv, raw), bundle, pub
+	return raw, ed25519.Sign(priv, raw), bundle, pub, priv
 }
 
 func TestVerifyAndBuildCscaPoolAcceptsValidSignedBundle(t *testing.T) {
 	now := time.Now()
-	raw, sig, bundle, pub := signedTestBundle(t, 7, now.Add(-time.Hour), now.Add(time.Hour))
+	raw, sig, bundle, pub, _ := signedTestBundle(t, 7, now.Add(-time.Hour), now.Add(time.Hour))
 
 	pool, manifest, err := VerifyAndBuildCscaPool(raw, sig, bundle, pub, 7, now)
 	if err != nil {
@@ -80,7 +80,7 @@ func TestVerifyAndBuildCscaPoolRejectsWrongKeyExpiredAndRollback(t *testing.T) {
 		}
 	})
 
-	raw, sig, bundle, pub = signedTestBundle(t, 7, now.Add(-time.Hour), now.Add(time.Hour))
+	raw, sig, bundle, pub, _ = signedTestBundle(t, 7, now.Add(-time.Hour), now.Add(time.Hour))
 	t.Run("rollback", func(t *testing.T) {
 		if _, _, err := VerifyAndBuildCscaPool(raw, sig, bundle, pub, 8, now); err == nil {
 			t.Fatal("expected rollback rejection")
@@ -100,7 +100,7 @@ func TestVerifyAndBuildCscaPoolRejectsWrongKeyExpiredAndRollback(t *testing.T) {
 
 func TestVerifyAndBuildCscaPoolRejectsUnknownFieldsAndTrailingJSON(t *testing.T) {
 	now := time.Now()
-	raw, _, bundle, pub := signedTestBundle(t, 7, now.Add(-time.Hour), now.Add(time.Hour))
+	raw, _, bundle, pub, priv := signedTestBundle(t, 7, now.Add(-time.Hour), now.Add(time.Hour))
 
 	t.Run("unknown field", func(t *testing.T) {
 		var manifest map[string]any
@@ -112,11 +112,7 @@ func TestVerifyAndBuildCscaPoolRejectsUnknownFieldsAndTrailingJSON(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, privateKey, err := ed25519.GenerateKey(rand.Reader)
-		if err != nil {
-			t.Fatal(err)
-		}
-		signature := ed25519.Sign(privateKey, altered)
+		signature := ed25519.Sign(priv, altered)
 		if _, _, err := VerifyAndBuildCscaPool(altered, signature, bundle, pub, 1, now); err == nil {
 			t.Fatal("expected unknown field rejection")
 		}
@@ -124,11 +120,7 @@ func TestVerifyAndBuildCscaPoolRejectsUnknownFieldsAndTrailingJSON(t *testing.T)
 
 	t.Run("trailing JSON", func(t *testing.T) {
 		altered := append(append([]byte(nil), raw...), []byte("{}")...)
-		_, privateKey, err := ed25519.GenerateKey(rand.Reader)
-		if err != nil {
-			t.Fatal(err)
-		}
-		signature := ed25519.Sign(privateKey, altered)
+		signature := ed25519.Sign(priv, altered)
 		if _, _, err := VerifyAndBuildCscaPool(altered, signature, bundle, pub, 1, now); err == nil {
 			t.Fatal("expected trailing JSON rejection")
 		}
