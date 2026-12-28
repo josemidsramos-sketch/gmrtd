@@ -260,7 +260,7 @@ func newSignedCscaMasterListPool(masterListDER, signerTrustAnchorDER []byte) (cm
 		return nil, fmt.Errorf("CSCA Master List must not be empty")
 	}
 	if len(signerTrustAnchorDER) == 0 {
-		return nil, fmt.Errorf("Master List Signer trust anchor must not be empty")
+		return nil, fmt.Errorf("master list signer trust anchor must not be empty")
 	}
 	pool, err := cms.CreateCertPoolFromSignedData(masterListDER, signerTrustAnchorDER)
 	if err != nil {
