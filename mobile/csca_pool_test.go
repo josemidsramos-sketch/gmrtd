@@ -91,3 +91,19 @@ func TestExplicitCscaConstructorsRejectEmptyAndMalformedDER(t *testing.T) {
 		})
 	}
 }
+
+
+func TestExplicitCscaPoolDoesNotDependOnCallerBufferAfterConstruction(t *testing.T) {
+	der := testCSCACertificateDER(t)
+	reader, err := NewReaderWithCscaCertificates(nil, nil, der)
+	if err != nil {
+		t.Fatalf("NewReaderWithCscaCertificates: %v", err)
+	}
+
+	// The constructor parses the DER immediately; later caller mutation must not
+	// change the already-created pool.
+	for i := range der {
+		der[i] = 0
+	}
+	assertSingleExplicitCertificate(t, reader.cscaCertPool)
+}
