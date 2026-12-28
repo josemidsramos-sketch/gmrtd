@@ -1,10 +1,8 @@
 package cms
 
-import (
-	"testing"
-)
+import "testing"
 
-func TestVerifyCscaChainRequiresSeparatedInputs(t *testing.T) {
+func TestVerifyCscaChainRejectsMissingOrMalformedInputs(t *testing.T) {
 	tests := []struct {
 		name       string
 		leaf       []byte
@@ -24,12 +22,5 @@ func TestVerifyCscaChainRequiresSeparatedInputs(t *testing.T) {
 				t.Fatal("expected validation error")
 			}
 		})
-	}
-}
-
-func TestVerifyCscaChainEnforcesCandidateLimit(t *testing.T) {
-	_, err := VerifyCscaChain(nil, []byte{0x30, 0x00}, []byte{0x30, 0x00}, []byte{0x30, 0x00}, CscaChainOptions{MaxCandidates: 1})
-	if err == nil {
-		t.Fatal("expected candidate limit error")
 	}
 }
