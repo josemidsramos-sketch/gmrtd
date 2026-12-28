@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"math/big"
+	"strings"
 	"testing"
 	"time"
 )
@@ -388,13 +389,19 @@ func TestVerifyCscaChainRejectsAKIAuthorityCertSerialNumber(t *testing.T) {
 	root := makeCscaTestCert(t, "root", nil, cscaCAOptions(0))
 	leaf := makeCscaTestCert(t, "leaf", &root, cscaCAOptions(0))
 
+	// Match the production parser's implicit context-specific AKI tags.
+	// RawValue preserves the [2] IMPLICIT INTEGER field for the parser's RawContent.
 	type authorityKeyIdentifier struct {
-		KeyIdentifier             []byte   `asn1:"optional,tag:0"`
-		AuthorityCertSerialNumber *big.Int `asn1:"optional,tag:2"`
+		KeyIdentifier             []byte        `asn1:"optional,implicit,tag:0"`
+		AuthorityCertSerialNumber asn1.RawValue `asn1:"optional"`
 	}
 	akiDER, err := asn1.Marshal(authorityKeyIdentifier{
-		KeyIdentifier:             bytes.Clone(root.cert.SubjectKeyId),
-		AuthorityCertSerialNumber: big.NewInt(42),
+		KeyIdentifier: bytes.Clone(root.cert.SubjectKeyId),
+		AuthorityCertSerialNumber: asn1.RawValue{
+			Class: asn1.ClassContextSpecific,
+			Tag:   2,
+			Bytes: []byte{42},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -411,7 +418,26 @@ func TestVerifyCscaChainRejectsAKIAuthorityCertSerialNumber(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := VerifyCscaChain(cscaConfig(), leafDER, nil, root.der, CscaChainOptions{}); err == nil {
-		t.Fatal("expected unsupported AKI authorityCertSerialNumber to be rejected")
+	parsed, err := ParseCertificates(leafDER)
+	if err != nil {
+		t.Fatalf("parse generated leaf: %v", err)
+	}
+	if len(parsed) != 1 {
+		t.Fatalf("parsed %d leaf certificates; want 1", len(parsed))
+	}
+	aki, err := parsed[0].TbsCertificate.Extensions.AuthorityKeyIdentifier()
+	if err != nil {
+		t.Fatalf("parse generated AKI: %v", err)
+	}
+	if aki == nil || !bytes.Equal(aki.KeyIdentifier, root.cert.SubjectKeyId) {
+		t.Fatal("test setup error: generated AKI keyIdentifier does not match root SKI")
+	}
+	if len(aki.AuthorityCertSerialNumber) == 0 {
+		t.Fatal("test setup error: generated AKI serial number was not preserved by the project parser")
+	}
+
+	_, err = VerifyCscaChain(cscaConfig(), leafDER, nil, root.der, CscaChainOptions{})
+	if err == nil || !strings.Contains(err.Error(), "AKI authorityCertIssuer/serial matching is not supported") {
+		t.Fatalf("expected explicit unsupported-AKI rejection, got: %v", err)
 	}
 }
