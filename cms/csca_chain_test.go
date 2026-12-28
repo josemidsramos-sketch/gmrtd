@@ -367,10 +367,6 @@ func TestVerifyCscaChainRejectsCrossSignedCycleWithoutTrustAnchor(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	certB, err := x509.ParseCertificate(derB)
-	if err != nil {
-		t.Fatal(err)
-	}
 	cycleA := cscaTestCert{der: derA, cert: certA, key: keyA}
 
 	leaf := makeCscaTestCert(t, "cycle-leaf", &cycleA, cscaCAOptions(0))
