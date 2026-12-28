@@ -229,6 +229,49 @@ func NewReaderWithCscaCertificates(status ReaderStatus, transceiver Transceiver,
 	return &Reader{status: status, transceiver: transceiver, cscaCertPool: pool}, nil
 }
 
+// NewReaderWithSignedCscaMasterList returns a Reader whose CSCA pool is built
+// only from a CMS-signed CSCA Master List. The supplied signerTrustAnchorDER must
+// be authenticated and pinned by the application out-of-band. This verifies the
+// Master List CMS signature against that anchor; it does not decide whether each
+// CSCA in the list should be trusted by the receiving application.
+func NewReaderWithSignedCscaMasterList(status ReaderStatus, transceiver Transceiver, masterListDER, signerTrustAnchorDER []byte) (*Reader, error) {
+	pool, err := newSignedCscaMasterListPool(masterListDER, signerTrustAnchorDER)
+	if err != nil {
+		return nil, fmt.Errorf("[NewReaderWithSignedCscaMasterList] %w", err)
+	}
+	return &Reader{status: status, transceiver: transceiver, cscaCertPool: pool}, nil
+}
+
+// NewVerifierWithSignedCscaMasterList returns a Verifier whose CSCA pool is built
+// only from a CMS-signed CSCA Master List. The supplied signerTrustAnchorDER must
+// be authenticated and pinned by the application out-of-band. This verifies the
+// Master List CMS signature against that anchor; it does not decide whether each
+// CSCA in the list should be trusted by the receiving application.
+func NewVerifierWithSignedCscaMasterList(masterListDER, signerTrustAnchorDER []byte) (*Verifier, error) {
+	pool, err := newSignedCscaMasterListPool(masterListDER, signerTrustAnchorDER)
+	if err != nil {
+		return nil, fmt.Errorf("[NewVerifierWithSignedCscaMasterList] %w", err)
+	}
+	return &Verifier{cscaCertPool: pool}, nil
+}
+
+func newSignedCscaMasterListPool(masterListDER, signerTrustAnchorDER []byte) (cms.CertPool, error) {
+	if len(masterListDER) == 0 {
+		return nil, fmt.Errorf("CSCA Master List must not be empty")
+	}
+	if len(signerTrustAnchorDER) == 0 {
+		return nil, fmt.Errorf("Master List Signer trust anchor must not be empty")
+	}
+	pool, err := cms.CreateCertPoolFromSignedData(masterListDER, signerTrustAnchorDER)
+	if err != nil {
+		return nil, fmt.Errorf("verify and parse signed CSCA Master List: %w", err)
+	}
+	if len(pool.All()) == 0 {
+		return nil, fmt.Errorf("signed CSCA Master List contains no certificates")
+	}
+	return pool, nil
+}
+
 // newExplicitCscaCertPool parses a non-empty concatenated DER certificate set.
 // Parsing does not establish that any certificate is an authorized ICAO CSCA.
 func newExplicitCscaCertPool(certificatesDER []byte) (cms.CertPool, error) {
