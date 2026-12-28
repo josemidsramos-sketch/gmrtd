@@ -97,3 +97,40 @@ func TestVerifyAndBuildCscaPoolRejectsWrongKeyExpiredAndRollback(t *testing.T) {
 		}
 	})
 }
+
+func TestVerifyAndBuildCscaPoolRejectsUnknownFieldsAndTrailingJSON(t *testing.T) {
+	now := time.Now()
+	raw, _, bundle, pub := signedTestBundle(t, 7, now.Add(-time.Hour), now.Add(time.Hour))
+
+	t.Run("unknown field", func(t *testing.T) {
+		var manifest map[string]any
+		if err := json.Unmarshal(raw, &manifest); err != nil {
+			t.Fatal(err)
+		}
+		manifest["unexpected"] = true
+		altered, err := json.Marshal(manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		signature := ed25519.Sign(privateKey, altered)
+		if _, _, err := VerifyAndBuildCscaPool(altered, signature, bundle, pub, 1, now); err == nil {
+			t.Fatal("expected unknown field rejection")
+		}
+	})
+
+	t.Run("trailing JSON", func(t *testing.T) {
+		altered := append(append([]byte(nil), raw...), []byte("{}")...)
+		_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		signature := ed25519.Sign(privateKey, altered)
+		if _, _, err := VerifyAndBuildCscaPool(altered, signature, bundle, pub, 1, now); err == nil {
+			t.Fatal("expected trailing JSON rejection")
+		}
+	})
+}
