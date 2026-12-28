@@ -279,7 +279,6 @@ func TestVerifyCscaChainBacktracksAcrossMultipleIssuerCandidates(t *testing.T) {
 	}
 }
 
-
 func TestVerifyCscaChainRejectsUnknownCriticalExtension(t *testing.T) {
 	root := makeCscaTestCert(t, "root", nil, cscaCAOptions(0))
 
