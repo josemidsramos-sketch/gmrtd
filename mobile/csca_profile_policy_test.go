@@ -19,15 +19,15 @@ func makeProfileTestCertificate(t *testing.T, notBefore, notAfter time.Time, usa
 	}
 	ski := []byte{1, 2, 3, 4}
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(42),
-		Subject: pkix.Name{CommonName: "Profile Test CSCA", Country: []string{country}},
-		NotBefore: notBefore,
-		NotAfter: notAfter,
-		IsCA: true,
+		SerialNumber:          big.NewInt(42),
+		Subject:               pkix.Name{CommonName: "Profile Test CSCA", Country: []string{country}},
+		NotBefore:             notBefore,
+		NotAfter:              notAfter,
+		IsCA:                  true,
 		BasicConstraintsValid: true,
-		KeyUsage: usage,
-		SubjectKeyId: ski,
-		AuthorityKeyId: ski,
+		KeyUsage:              usage,
+		SubjectKeyId:          ski,
+		AuthorityKeyId:        ski,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
