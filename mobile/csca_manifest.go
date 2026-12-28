@@ -1,12 +1,14 @@
 package mobile
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/gmrtd/gmrtd/cms"
@@ -37,8 +39,16 @@ func VerifyAndBuildCscaPool(manifestJSON, signature, bundleDER []byte, trustedPu
 	if len(signature) != ed25519.SignatureSize || !ed25519.Verify(trustedPublisherKey, manifestJSON, signature) {
 		return nil, manifest, errors.New("CSCA manifest signature verification failed")
 	}
-	if err := json.Unmarshal(manifestJSON, &manifest); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(manifestJSON))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&manifest); err != nil {
 		return nil, manifest, fmt.Errorf("decode CSCA manifest: %w", err)
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err == nil {
+		return nil, manifest, errors.New("CSCA manifest contains trailing JSON data")
+	} else if !errors.Is(err, io.EOF) {
+		return nil, manifest, fmt.Errorf("decode trailing CSCA manifest data: %w", err)
 	}
 	if manifest.SchemaVersion != 1 {
 		return nil, manifest, fmt.Errorf("unsupported CSCA manifest schema version %d", manifest.SchemaVersion)
