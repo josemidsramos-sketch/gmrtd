@@ -292,7 +292,13 @@ func TestVerifyCscaChainRejectsUnknownCriticalExtension(t *testing.T) {
 		Critical: true,
 		Value:    []byte{0x05, 0x00},
 	})
-	rootDER, err := x509.CreateCertificate(rand.Reader, &rootTemplate, &rootTemplate, &root.key.PublicKey, root.key)
+	rootDER, err := x509.CreateCertificate(
+		rand.Reader,
+		&rootTemplate,
+		&rootTemplate,
+		&root.key.PublicKey,
+		root.key,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +309,13 @@ func TestVerifyCscaChainRejectsUnknownCriticalExtension(t *testing.T) {
 	root.der = rootDER
 
 	leaf := makeCscaTestCert(t, "leaf", &root, cscaCAOptions(0))
-	if _, err := VerifyCscaChain(cscaConfig(), leaf.der, nil, root.der, CscaChainOptions{}); err == nil {
+	if _, err := VerifyCscaChain(
+		cscaConfig(),
+		leaf.der,
+		nil,
+		root.der,
+		CscaChainOptions{},
+	); err == nil {
 		t.Fatal("expected unknown critical extension rejection")
 	}
 }
