@@ -31,18 +31,24 @@ func makeCscaTestCert(t *testing.T, subject string, parent *cscaTestCert, opts c
 		t.Fatal(err)
 	}
 	notBefore, notAfter := cscaTestTime.Add(-24*time.Hour), cscaTestTime.Add(24*time.Hour)
-	if opts.expired { notBefore, notAfter = cscaTestTime.Add(-48*time.Hour), cscaTestTime.Add(-24*time.Hour) }
+	if opts.expired {
+		notBefore, notAfter = cscaTestTime.Add(-48*time.Hour), cscaTestTime.Add(-24*time.Hour)
+	}
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
-		Subject: pkix.Name{Country: []string{"US"}, Organization: []string{"I AM AI.2 Test"}, CommonName: subject},
-		NotBefore: notBefore,
-		NotAfter:  notAfter,
+		Subject: pkix.Name{
+			Country:      []string{"US"},
+			Organization: []string{"I AM AI.2 Test"},
+			CommonName:   subject,
+		},
+		NotBefore:           notBefore,
+		NotAfter:            notAfter,
 		BasicConstraintsValid: true,
 		IsCA:                  opts.isCA,
-		KeyUsage: opts.keyUsage,
-		MaxPathLen:     opts.maxPathLen,
-		MaxPathLenZero: opts.maxPathLenZero,
-		SubjectKeyId: []byte{byte(serial.Int64()), 0x21, 0x43, 0x65},
+		KeyUsage:              opts.keyUsage,
+		MaxPathLen:            opts.maxPathLen,
+		MaxPathLenZero:        opts.maxPathLenZero,
+		SubjectKeyId:          []byte{byte(serial.Int64()), 0x21, 0x43, 0x65},
 	}
 	parentCert, parentKey := tmpl, key
 	if parent != nil {
@@ -60,11 +66,11 @@ func makeCscaTestCert(t *testing.T, subject string, parent *cscaTestCert, opts c
 }
 
 type cscaTestOptions struct {
-	isCA bool
-	keyUsage x509.KeyUsage
-	maxPathLen int
+	isCA           bool
+	keyUsage       x509.KeyUsage
+	maxPathLen     int
 	maxPathLenZero bool
-	expired bool
+	expired        bool
 }
 
 func cscaCAOptions(pathLen int) cscaTestOptions {
@@ -101,7 +107,10 @@ func TestVerifyCscaChainValidDirectAndIntermediatePaths(t *testing.T) {
 
 func TestVerifyCscaChainRejectsMissingOrMalformedInputs(t *testing.T) {
 	cfg := cscaConfig()
-	tests := []struct{name string; leaf, candidates, anchors []byte}{
+	tests := []struct {
+		name                 string
+		leaf, candidates, anchors []byte
+	}{
 		{"missing leaf", nil, []byte{0x30,0x00}, []byte{0x30,0x00}},
 		{"missing explicit anchors", []byte{0x30,0x00}, nil, nil},
 		{"malformed leaf", []byte{0x01}, nil, []byte{0x30,0x00}},
@@ -109,19 +118,21 @@ func TestVerifyCscaChainRejectsMissingOrMalformedInputs(t *testing.T) {
 		{"malformed anchors", []byte{0x30,0x00}, nil, []byte{0x01}},
 	}
 	for _, tt := range tests { t.Run(tt.name,func(t *testing.T){
-		if _, err := VerifyCscaChain(cfg,tt.leaf,tt.candidates,tt.anchors,CscaChainOptions{}); err == nil { t.Fatal("expected validation error") }
+		if _, err := VerifyCscaChain(cfg,tt.leaf,tt.candidates,tt.anchors,CscaChainOptions{}); err == nil {
+			t.Fatal("expected validation error")
+		}
 	})}
 }
 
 func TestVerifyCscaChainRequiresExplicitReferenceTime(t *testing.T) {
-	cfg:=NewDefaultCMSConfig()
+	cfg := NewDefaultCMSConfig()
 	if _, err := VerifyCscaChain(cfg,[]byte{1},nil,[]byte{1},CscaChainOptions{}); err == nil { t.Fatal("expected explicit reference-time error") }
 }
 
 func TestVerifyCscaChainRejectsInvalidSignature(t *testing.T) {
-	root:=makeCscaTestCert(t,"root",nil,cscaCAOptions(0))
-	leaf:=makeCscaTestCert(t,"leaf",&root,cscaCAOptions(0))
-	tampered:=bytes.Clone(leaf.der); tampered[len(tampered)-1]^=0x01
+	root := makeCscaTestCert(t,"root",nil,cscaCAOptions(0))
+	leaf := makeCscaTestCert(t,"leaf",&root,cscaCAOptions(0))
+	tampered := bytes.Clone(leaf.der); tampered[len(tampered)-1]^=0x01
 	if _, err := VerifyCscaChain(cscaConfig(),tampered,nil,root.der,CscaChainOptions{}); err == nil { t.Fatal("expected tampered signature rejection") }
 }
 
@@ -145,14 +156,14 @@ func TestVerifyCscaChainRejectsNonCAIssuer(t *testing.T) {
 
 func TestVerifyCscaChainEnforcesPathLenConstraint(t *testing.T) {
 	root:=makeCscaTestCert(t,"root",nil,cscaCAOptions(0))
-	intermediate:=makeCscaTestCert(t,"intermediate",&root,cscaCAOptions(0))
+	intermediate := makeCscaTestCert(t,"intermediate",&root,cscaCAOptions(0))
 	leaf:=makeCscaTestCert(t,"leaf",&intermediate,cscaCAOptions(0))
 	if _, err := VerifyCscaChain(cscaConfig(),leaf.der,intermediate.der,root.der,CscaChainOptions{}); err == nil { t.Fatal("expected root pathLenConstraint rejection") }
 }
 
 func TestVerifyCscaChainDoesNotPromoteCandidatesToTrustAnchors(t *testing.T) {
 	root:=makeCscaTestCert(t,"root",nil,cscaCAOptions(0))
-	unrelatedRoot:=makeCscaTestCert(t,"unrelated-root",nil,cscaCAOptions(0))
+	unrelatedRoot := makeCscaTestCert(t,"unrelated-root",nil,cscaCAOptions(0))
 	leaf:=makeCscaTestCert(t,"leaf",&root,cscaCAOptions(0))
 	if _, err := VerifyCscaChain(cscaConfig(),leaf.der,root.der,unrelatedRoot.der,CscaChainOptions{}); err == nil { t.Fatal("candidate must not become a trust anchor") }
 }
