@@ -126,3 +126,14 @@ func TestVerifyAndBuildCscaPoolRejectsUnknownFieldsAndTrailingJSON(t *testing.T)
 		}
 	})
 }
+
+func TestVerifyAndBuildCscaPoolRejectsNonCanonicalJSON(t *testing.T) {
+	now := time.Now()
+	raw, _, bundle, pub, priv := signedTestBundle(t, 7, now.Add(-time.Hour), now.Add(time.Hour))
+	nonCanonical := append([]byte(nil), raw...)
+	nonCanonical = append([]byte(`{"schemaVersion":1,`), nonCanonical[1:]...)
+	signature := ed25519.Sign(priv, nonCanonical)
+	if _, _, err := VerifyAndBuildCscaPool(nonCanonical, signature, bundle, pub, 1, now); err == nil {
+		t.Fatal("expected non-canonical JSON rejection")
+	}
+}
