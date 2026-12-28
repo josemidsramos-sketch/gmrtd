@@ -60,12 +60,6 @@ func VerifyCscaChain(config *CMSConfig, leafDER, candidateDER, trustAnchorDER []
 	if len(candidates)+len(anchors) > options.MaxCandidates {
 		return nil, fmt.Errorf("certificate candidate limit exceeded")
 	}
-	for i := range anchors {
-		if err := validateCscaCAProfile(config, &anchors[i]); err != nil {
-			return nil, fmt.Errorf("invalid configured trust anchor %d: %w", i, err)
-		}
-	}
-
 	visited := make(map[[32]byte]bool)
 	var walk func(Certificate, int, int) ([][]byte, error)
 	walk = func(current Certificate, depth, caBelow int) ([][]byte, error) {
@@ -123,6 +117,10 @@ func VerifyCscaChain(config *CMSConfig, leafDER, candidateDER, trustAnchorDER []
 				lastErr = fmt.Errorf("issuer/subject distinguished names do not match")
 				continue
 			}
+			if err := validateCscaCAProfile(config, parent); err != nil {
+				lastErr = fmt.Errorf("invalid CSCA issuer profile: %w", err)
+				continue
+			}
 			if err := checkCscaPathLen(parent, caBelow); err != nil {
 				lastErr = err
 				continue
@@ -169,14 +167,14 @@ func validateCscaCAProfile(config *CMSConfig, cert *Certificate) error {
 		return fmt.Errorf("parse basicConstraints: %w", err)
 	}
 	if bc == nil || !bc.IsCA {
-		return fmt.Errorf("trust anchor is not marked CA:TRUE")
+		return fmt.Errorf("CSCA issuer is not marked CA:TRUE")
 	}
 	ku, err := cert.TbsCertificate.Extensions.KeyUsage()
 	if err != nil {
 		return fmt.Errorf("parse keyUsage: %w", err)
 	}
 	if ku == nil || !ku.HasBit(KeyUsageKeyCertSign) || !ku.HasBit(KeyUsageCRLSign) {
-		return fmt.Errorf("trust anchor must include keyCertSign and cRLSign")
+		return fmt.Errorf("CSCA issuer must include keyCertSign and cRLSign")
 	}
 	return checkValidityPeriod(cert.TbsCertificate.Validity, config.ReferenceTime)
 }
