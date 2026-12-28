@@ -318,3 +318,72 @@ func TestVerifyCscaChainRejectsUnknownCriticalExtension(t *testing.T) {
 		t.Fatal("expected unknown critical extension rejection")
 	}
 }
+
+func TestVerifyCscaChainRejectsCrossSignedCycleWithoutTrustAnchor(t *testing.T) {
+	// Build two CA certificates that cross-sign one another. A is signed by B,
+	// and B is signed by A. Neither is an explicit trust anchor.
+	keyA, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyB, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newSerial := func() *big.Int {
+		n, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	base := func(name string, keyID byte) *x509.Certificate {
+		return &x509.Certificate{
+			SerialNumber:          newSerial(),
+			Subject:               pkix.Name{Country: []string{"US"}, Organization: []string{"I AM AI.2 Test"}, CommonName: name},
+			NotBefore:             cscaTestTime.Add(-24 * time.Hour),
+			NotAfter:              cscaTestTime.Add(24 * time.Hour),
+			BasicConstraintsValid: true,
+			IsCA:                  true,
+			KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+			MaxPathLen:            4,
+			SubjectKeyId:          []byte{keyID, 0x21, 0x43, 0x65},
+		}
+	}
+	templateA := base("cycle-A", 0xA1)
+	templateB := base("cycle-B", 0xB2)
+
+	// A is issued by B and B is issued by A. x509.CreateCertificate derives
+	// each AuthorityKeyId from the supplied parent's SubjectKeyId.
+	derA, err := x509.CreateCertificate(rand.Reader, templateA, templateB, &keyA.PublicKey, keyB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	derB, err := x509.CreateCertificate(rand.Reader, templateB, templateA, &keyB.PublicKey, keyA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certA, err := x509.ParseCertificate(derA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certB, err := x509.ParseCertificate(derB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cycleA := cscaTestCert{der: derA, cert: certA, key: keyA}
+
+	leaf := makeCscaTestCert(t, "cycle-leaf", &cycleA, cscaCAOptions(0))
+	unrelatedAnchor := makeCscaTestCert(t, "unrelated-anchor", nil, cscaCAOptions(0))
+
+	_, err = VerifyCscaChain(
+		cscaConfig(),
+		leaf.der,
+		append(bytes.Clone(derA), derB...),
+		unrelatedAnchor.der,
+		CscaChainOptions{},
+	)
+	if err == nil {
+		t.Fatal("expected cross-signed cycle without explicit trust anchor to be rejected")
+	}
+}
