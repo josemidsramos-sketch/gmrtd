@@ -384,13 +384,12 @@ func TestVerifyCscaChainRejectsCrossSignedCycleWithoutTrustAnchor(t *testing.T) 
 	}
 }
 
-
 func TestVerifyCscaChainRejectsAKIAuthorityCertSerialNumber(t *testing.T) {
 	root := makeCscaTestCert(t, "root", nil, cscaCAOptions(0))
 	leaf := makeCscaTestCert(t, "leaf", &root, cscaCAOptions(0))
 
 	type authorityKeyIdentifier struct {
-		KeyIdentifier             []byte  `asn1:"optional,tag:0"`
+		KeyIdentifier             []byte   `asn1:"optional,tag:0"`
 		AuthorityCertSerialNumber *big.Int `asn1:"optional,tag:2"`
 	}
 	akiDER, err := asn1.Marshal(authorityKeyIdentifier{
