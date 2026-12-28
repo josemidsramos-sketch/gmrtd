@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
-	"time"
 )
 
 // CscaChainOptions bounds path construction. Zero values select conservative defaults.
@@ -24,12 +23,11 @@ func VerifyCscaChain(config *CMSConfig, leafDER, candidateDER, trustAnchorDER []
 		configCopy := *config
 		config = &configCopy
 	}
-	if config.ReferenceTime == nil {
-		now := time.Now()
-		config.ReferenceTime = &now
+	if config.ReferenceTime == nil || config.ReferenceTime.IsZero() {
+		return nil, fmt.Errorf("an explicit, non-zero reference time is required")
 	}
-	if len(leafDER) == 0 || len(candidateDER) == 0 || len(trustAnchorDER) == 0 {
-		return nil, fmt.Errorf("leaf, candidate and explicit trust-anchor DER are required")
+	if len(leafDER) == 0 || len(trustAnchorDER) == 0 {
+		return nil, fmt.Errorf("leaf and explicit trust-anchor DER are required")
 	}
 	if options.MaxDepth <= 0 {
 		options.MaxDepth = 8
@@ -45,9 +43,12 @@ func VerifyCscaChain(config *CMSConfig, leafDER, candidateDER, trustAnchorDER []
 	if len(leafCerts) != 1 {
 		return nil, fmt.Errorf("leaf must contain exactly one certificate")
 	}
-	candidates, err := ParseCertificates(candidateDER)
-	if err != nil {
-		return nil, fmt.Errorf("parse candidate certificates: %w", err)
+	var candidates []Certificate
+	if len(candidateDER) > 0 {
+		candidates, err = ParseCertificates(candidateDER)
+		if err != nil {
+			return nil, fmt.Errorf("parse candidate certificates: %w", err)
+		}
 	}
 	anchors, err := ParseCertificates(trustAnchorDER)
 	if err != nil {
