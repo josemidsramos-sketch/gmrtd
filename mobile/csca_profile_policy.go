@@ -1,7 +1,6 @@
 package mobile
 
 import (
-	"bytes"
 	"fmt"
 	"strings"
 	"time"
@@ -93,12 +92,13 @@ func AssessCscaCertificates(certificatesDER []byte, referenceTime time.Time) ([]
 			addFinding("authorityKeyIdentifier is missing or malformed")
 		}
 
-		if ski != nil && aki != nil && len(*ski) > 0 && len(aki.KeyIdentifier) > 0 {
-			if bytes.Equal(*ski, aki.KeyIdentifier) {
-				assessment.Kind = "self-issued-csca-candidate"
-			} else {
-				assessment.Kind = "link-certificate-candidate"
-			}
+		issuer, issuerErr := cert.TbsCertificate.IssuerRDN()
+		if issuerErr != nil || subjectErr != nil {
+			addFinding("issuer or subject name is malformed")
+		} else if subject.Equal(*issuer) {
+			assessment.Kind = "self-issued-csca-candidate"
+		} else {
+			assessment.Kind = "link-certificate-candidate"
 		}
 
 		if unrecognized := cert.TbsCertificate.Extensions.UnrecognizedCriticalExtensions(); len(unrecognized) > 0 {
