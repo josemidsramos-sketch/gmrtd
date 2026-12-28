@@ -106,3 +106,48 @@ func TestExplicitCscaPoolDoesNotDependOnCallerBufferAfterConstruction(t *testing
 	}
 	assertSingleExplicitCertificate(t, reader.cscaCertPool)
 }
+
+func TestResolveCscaCertPoolDoesNotCallFallbackForExplicitPool(t *testing.T) {
+	der := testCSCACertificateDER(t)
+	explicit, err := newExplicitCscaCertPool(der)
+	if err != nil {
+		t.Fatalf("newExplicitCscaCertPool: %v", err)
+	}
+
+	fallbackCalled := false
+	got, err := resolveCscaCertPool(explicit, func() (cms.CertPool, error) {
+		fallbackCalled = true
+		return nil, nil
+	})
+	if err != nil {
+		t.Fatalf("resolveCscaCertPool: %v", err)
+	}
+	if fallbackCalled {
+		t.Fatal("fallback loader was called for an explicit CSCA pool")
+	}
+	if got != explicit {
+		t.Fatal("resolveCscaCertPool did not return the explicit pool")
+	}
+}
+
+func TestResolveCscaCertPoolUsesFallbackOnlyWhenExplicitPoolIsNil(t *testing.T) {
+	expected, err := newExplicitCscaCertPool(testCSCACertificateDER(t))
+	if err != nil {
+		t.Fatalf("newExplicitCscaCertPool: %v", err)
+	}
+
+	fallbackCalled := false
+	got, err := resolveCscaCertPool(nil, func() (cms.CertPool, error) {
+		fallbackCalled = true
+		return expected, nil
+	})
+	if err != nil {
+		t.Fatalf("resolveCscaCertPool: %v", err)
+	}
+	if !fallbackCalled {
+		t.Fatal("fallback loader was not called for a nil explicit pool")
+	}
+	if got != expected {
+		t.Fatal("resolveCscaCertPool did not return the fallback pool")
+	}
+}
