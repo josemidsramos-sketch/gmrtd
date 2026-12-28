@@ -23,27 +23,40 @@ type cscaTestCert struct {
 func makeCscaTestCert(t *testing.T, subject string, parent *cscaTestCert, opts cscaTestOptions) cscaTestCert {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	notBefore, notAfter := cscaTestTime.Add(-24*time.Hour), cscaTestTime.Add(24*time.Hour)
 	if opts.expired { notBefore, notAfter = cscaTestTime.Add(-48*time.Hour), cscaTestTime.Add(-24*time.Hour) }
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
 		Subject: pkix.Name{Country: []string{"US"}, Organization: []string{"I AM AI.2 Test"}, CommonName: subject},
-		NotBefore: notBefore, NotAfter: notAfter,
-		BasicConstraintsValid: true, IsCA: opts.isCA,
+		NotBefore: notBefore,
+		NotAfter:  notAfter,
+		BasicConstraintsValid: true,
+		IsCA:                  opts.isCA,
 		KeyUsage: opts.keyUsage,
-		MaxPathLen: opts.maxPathLen, MaxPathLenZero: opts.maxPathLenZero,
+		MaxPathLen:     opts.maxPathLen,
+		MaxPathLenZero: opts.maxPathLenZero,
 		SubjectKeyId: []byte{byte(serial.Int64()), 0x21, 0x43, 0x65},
 	}
 	parentCert, parentKey := tmpl, key
-	if parent != nil { parentCert, parentKey = parent.cert, parent.key }
+	if parent != nil {
+		parentCert, parentKey = parent.cert, parent.key
+	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, parentCert, &key.PublicKey, parentKey)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	parsed, err := x509.ParseCertificate(der)
-	if err != nil { t.Fatal(err) }
-	return cscaTestCert{der:der, cert:parsed, key:key}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cscaTestCert{der: der, cert: parsed, key: key}
 }
 
 type cscaTestOptions struct {
@@ -55,7 +68,12 @@ type cscaTestOptions struct {
 }
 
 func cscaCAOptions(pathLen int) cscaTestOptions {
-	return cscaTestOptions{isCA:true, keyUsage:x509.KeyUsageCertSign|x509.KeyUsageCRLSign, maxPathLen:pathLen, maxPathLenZero:true}
+	return cscaTestOptions{
+		isCA:           true,
+		keyUsage:       x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		maxPathLen:     pathLen,
+		maxPathLenZero: true,
+	}
 }
 
 func cscaConfig() *CMSConfig {
@@ -70,13 +88,13 @@ func TestVerifyCscaChainValidDirectAndIntermediatePaths(t *testing.T) {
 	leafDirect := makeCscaTestCert(t, "direct-csca", &root, cscaCAOptions(0))
 	path, err := VerifyCscaChain(cscaConfig(), leafDirect.der, nil, root.der, CscaChainOptions{})
 	if err != nil { t.Fatalf("direct path: %v", err) }
-	if len(path)!=1 || !bytes.Equal(path[0], root.der) { t.Fatalf("direct path = %d certs; want root only", len(path)) }
+	if len(path) != 1 || !bytes.Equal(path[0], root.der) { t.Fatalf("direct path = %d certs; want root only", len(path)) }
 
 	intermediate := makeCscaTestCert(t, "intermediate", &root, cscaCAOptions(0))
 	leaf := makeCscaTestCert(t, "subordinate-csca", &intermediate, cscaCAOptions(0))
 	path, err = VerifyCscaChain(cscaConfig(), leaf.der, intermediate.der, root.der, CscaChainOptions{})
 	if err != nil { t.Fatalf("intermediate path: %v", err) }
-	if len(path)!=2 || !bytes.Equal(path[0], intermediate.der) || !bytes.Equal(path[1], root.der) {
+	if len(path) != 2 || !bytes.Equal(path[0], intermediate.der) || !bytes.Equal(path[1], root.der) {
 		t.Fatalf("path order/content incorrect: got %d certs, want intermediate then root", len(path))
 	}
 }
@@ -91,58 +109,58 @@ func TestVerifyCscaChainRejectsMissingOrMalformedInputs(t *testing.T) {
 		{"malformed anchors", []byte{0x30,0x00}, nil, []byte{0x01}},
 	}
 	for _, tt := range tests { t.Run(tt.name,func(t *testing.T){
-		if _,err:=VerifyCscaChain(cfg,tt.leaf,tt.candidates,tt.anchors,CscaChainOptions{}); err==nil { t.Fatal("expected validation error") }
+		if _, err := VerifyCscaChain(cfg,tt.leaf,tt.candidates,tt.anchors,CscaChainOptions{}); err == nil { t.Fatal("expected validation error") }
 	})}
 }
 
 func TestVerifyCscaChainRequiresExplicitReferenceTime(t *testing.T) {
 	cfg:=NewDefaultCMSConfig()
-	if _,err:=VerifyCscaChain(cfg,[]byte{1},nil,[]byte{1},CscaChainOptions{}); err==nil { t.Fatal("expected explicit reference-time error") }
+	if _, err := VerifyCscaChain(cfg,[]byte{1},nil,[]byte{1},CscaChainOptions{}); err == nil { t.Fatal("expected explicit reference-time error") }
 }
 
 func TestVerifyCscaChainRejectsInvalidSignature(t *testing.T) {
 	root:=makeCscaTestCert(t,"root",nil,cscaCAOptions(0))
 	leaf:=makeCscaTestCert(t,"leaf",&root,cscaCAOptions(0))
 	tampered:=bytes.Clone(leaf.der); tampered[len(tampered)-1]^=0x01
-	if _,err:=VerifyCscaChain(cscaConfig(),tampered,nil,root.der,CscaChainOptions{}); err==nil { t.Fatal("expected tampered signature rejection") }
+	if _, err := VerifyCscaChain(cscaConfig(),tampered,nil,root.der,CscaChainOptions{}); err == nil { t.Fatal("expected tampered signature rejection") }
 }
 
 func TestVerifyCscaChainRejectsExpiredIssuer(t *testing.T) {
 	root:=makeCscaTestCert(t,"root",nil,cscaTestOptions{isCA:true,keyUsage:x509.KeyUsageCertSign|x509.KeyUsageCRLSign,maxPathLen:0,maxPathLenZero:true,expired:true})
 	leaf:=makeCscaTestCert(t,"leaf",&root,cscaCAOptions(0))
-	if _,err:=VerifyCscaChain(cscaConfig(),leaf.der,nil,root.der,CscaChainOptions{}); err==nil { t.Fatal("expected expired issuer rejection") }
+	if _, err := VerifyCscaChain(cscaConfig(),leaf.der,nil,root.der,CscaChainOptions{}); err == nil { t.Fatal("expected expired issuer rejection") }
 }
 
 func TestVerifyCscaChainRejectsIssuerWithoutCRLSign(t *testing.T) {
 	root:=makeCscaTestCert(t,"root",nil,cscaTestOptions{isCA:true,keyUsage:x509.KeyUsageCertSign,maxPathLen:0,maxPathLenZero:true})
 	leaf:=makeCscaTestCert(t,"leaf",&root,cscaCAOptions(0))
-	if _,err:=VerifyCscaChain(cscaConfig(),leaf.der,nil,root.der,CscaChainOptions{}); err==nil { t.Fatal("expected missing cRLSign rejection") }
+	if _, err := VerifyCscaChain(cscaConfig(),leaf.der,nil,root.der,CscaChainOptions{}); err == nil { t.Fatal("expected missing cRLSign rejection") }
 }
 
 func TestVerifyCscaChainRejectsNonCAIssuer(t *testing.T) {
 	root:=makeCscaTestCert(t,"not-ca",nil,cscaTestOptions{isCA:false,keyUsage:x509.KeyUsageCertSign|x509.KeyUsageCRLSign})
 	leaf:=makeCscaTestCert(t,"leaf",&root,cscaCAOptions(0))
-	if _,err:=VerifyCscaChain(cscaConfig(),leaf.der,nil,root.der,CscaChainOptions{}); err==nil { t.Fatal("expected CA:FALSE rejection") }
+	if _, err := VerifyCscaChain(cscaConfig(),leaf.der,nil,root.der,CscaChainOptions{}); err == nil { t.Fatal("expected CA:FALSE rejection") }
 }
 
 func TestVerifyCscaChainEnforcesPathLenConstraint(t *testing.T) {
 	root:=makeCscaTestCert(t,"root",nil,cscaCAOptions(0))
 	intermediate:=makeCscaTestCert(t,"intermediate",&root,cscaCAOptions(0))
 	leaf:=makeCscaTestCert(t,"leaf",&intermediate,cscaCAOptions(0))
-	if _,err:=VerifyCscaChain(cscaConfig(),leaf.der,intermediate.der,root.der,CscaChainOptions{}); err==nil { t.Fatal("expected root pathLenConstraint rejection") }
+	if _, err := VerifyCscaChain(cscaConfig(),leaf.der,intermediate.der,root.der,CscaChainOptions{}); err == nil { t.Fatal("expected root pathLenConstraint rejection") }
 }
 
 func TestVerifyCscaChainDoesNotPromoteCandidatesToTrustAnchors(t *testing.T) {
 	root:=makeCscaTestCert(t,"root",nil,cscaCAOptions(0))
 	unrelatedRoot:=makeCscaTestCert(t,"unrelated-root",nil,cscaCAOptions(0))
 	leaf:=makeCscaTestCert(t,"leaf",&root,cscaCAOptions(0))
-	if _,err:=VerifyCscaChain(cscaConfig(),leaf.der,root.der,unrelatedRoot.der,CscaChainOptions{}); err==nil { t.Fatal("candidate must not become a trust anchor") }
+	if _, err := VerifyCscaChain(cscaConfig(),leaf.der,root.der,unrelatedRoot.der,CscaChainOptions{}); err == nil { t.Fatal("candidate must not become a trust anchor") }
 }
 
 func TestVerifyCscaChainEnforcesResourceLimits(t *testing.T) {
 	root:=makeCscaTestCert(t,"root",nil,cscaCAOptions(1))
 	intermediate:=makeCscaTestCert(t,"intermediate",&root,cscaCAOptions(0))
 	leaf:=makeCscaTestCert(t,"leaf",&intermediate,cscaCAOptions(0))
-	if _,err:=VerifyCscaChain(cscaConfig(),leaf.der,intermediate.der,root.der,CscaChainOptions{MaxDepth:1}); err==nil { t.Fatal("expected max-depth rejection") }
-	if _,err:=VerifyCscaChain(cscaConfig(),leaf.der,intermediate.der,root.der,CscaChainOptions{MaxCandidates:1}); err==nil { t.Fatal("expected max-candidate rejection") }
+	if _, err := VerifyCscaChain(cscaConfig(),leaf.der,intermediate.der,root.der,CscaChainOptions{MaxDepth:1}); err == nil { t.Fatal("expected max-depth rejection") }
+	if _, err := VerifyCscaChain(cscaConfig(),leaf.der,intermediate.der,root.der,CscaChainOptions{MaxCandidates:1}); err == nil { t.Fatal("expected max-candidate rejection") }
 }
