@@ -412,7 +412,7 @@ func TestVerifyCscaChainRejectsAKIAuthorityCertIssuerAndSerial(t *testing.T) {
 				// GeneralNames containing a dNSName GeneralName.
 				aki.AuthorityCertIssuer = asn1.RawValue{
 					Class: 2, Tag: 1, IsCompound: true,
-					Bytes: []byte{0x82, 0x0d, 'i', 's', 's', 'u', 'e', 'r', '.', 'e', 'x', 'a', 'm', 'p', 'l', 'e'},
+					Bytes: []byte{0x82, 0x0e, 'i', 's', 's', 'u', 'e', 'r', '.', 'e', 'x', 'a', 'm', 'p', 'l', 'e'},
 				}
 			}
 			if tt.serial {
