@@ -20,6 +20,9 @@ type CscaChainOptions struct {
 func VerifyCscaChain(config *CMSConfig, leafDER, candidateDER, trustAnchorDER []byte, options CscaChainOptions) ([][]byte, error) {
 	if config == nil {
 		config = NewDefaultCMSConfig()
+	} else {
+		configCopy := *config
+		config = &configCopy
 	}
 	if config.ReferenceTime == nil {
 		now := time.Now()
@@ -36,16 +39,22 @@ func VerifyCscaChain(config *CMSConfig, leafDER, candidateDER, trustAnchorDER []
 	}
 
 	leafCerts, err := ParseCertificates(leafDER)
-	if err != nil || len(leafCerts) != 1 {
-		return nil, fmt.Errorf("leaf must contain exactly one valid certificate: %w", err)
+	if err != nil {
+		return nil, fmt.Errorf("parse leaf certificate: %w", err)
+	}
+	if len(leafCerts) != 1 {
+		return nil, fmt.Errorf("leaf must contain exactly one certificate")
 	}
 	candidates, err := ParseCertificates(candidateDER)
 	if err != nil {
 		return nil, fmt.Errorf("parse candidate certificates: %w", err)
 	}
 	anchors, err := ParseCertificates(trustAnchorDER)
-	if err != nil || len(anchors) == 0 {
+	if err != nil {
 		return nil, fmt.Errorf("parse explicit trust anchors: %w", err)
+	}
+	if len(anchors) == 0 {
+		return nil, fmt.Errorf("at least one explicit trust anchor is required")
 	}
 	if len(candidates)+len(anchors) > options.MaxCandidates {
 		return nil, fmt.Errorf("certificate candidate limit exceeded")
