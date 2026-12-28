@@ -34,6 +34,9 @@ func makeCscaTestCert(t *testing.T, subject string, parent *cscaTestCert, opts c
 	if opts.expired {
 		notBefore, notAfter = cscaTestTime.Add(-48*time.Hour), cscaTestTime.Add(-24*time.Hour)
 	}
+	if opts.notYetValid {
+		notBefore, notAfter = cscaTestTime.Add(24*time.Hour), cscaTestTime.Add(48*time.Hour)
+	}
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
 		Subject: pkix.Name{
@@ -49,6 +52,10 @@ func makeCscaTestCert(t *testing.T, subject string, parent *cscaTestCert, opts c
 		MaxPathLen:            opts.maxPathLen,
 		MaxPathLenZero:        opts.maxPathLenZero,
 		SubjectKeyId:          []byte{byte(serial.Int64()), 0x21, 0x43, 0x65},
+		AuthorityKeyId:        opts.authorityKeyID,
+	}
+	if len(opts.subjectKeyID) > 0 {
+		tmpl.SubjectKeyId = opts.subjectKeyID
 	}
 	parentCert, parentKey := tmpl, key
 	if parent != nil {
@@ -71,6 +78,9 @@ type cscaTestOptions struct {
 	maxPathLen     int
 	maxPathLenZero bool
 	expired        bool
+	notYetValid    bool
+	authorityKeyID []byte
+	subjectKeyID   []byte
 }
 
 func cscaCAOptions(pathLen int) cscaTestOptions {
@@ -200,5 +210,36 @@ func TestVerifyCscaChainEnforcesResourceLimits(t *testing.T) {
 	}
 	if _, err := VerifyCscaChain(cscaConfig(), leaf.der, intermediate.der, root.der, CscaChainOptions{MaxCandidates: 1}); err == nil {
 		t.Fatal("expected max-candidate rejection")
+	}
+}
+
+func TestVerifyCscaChainRejectsAKISKIMismatch(t *testing.T) {
+	root := makeCscaTestCert(t, "root", nil, cscaCAOptions(0))
+	leafOptions := cscaCAOptions(0)
+	leafOptions.authorityKeyID = []byte{0xde, 0xad, 0xbe, 0xef}
+	leaf := makeCscaTestCert(t, "leaf", &root, leafOptions)
+	if _, err := VerifyCscaChain(cscaConfig(), leaf.der, nil, root.der, CscaChainOptions{}); err == nil {
+		t.Fatal("expected AKI/SKI mismatch rejection")
+	}
+}
+
+func TestVerifyCscaChainRejectsNotYetValidIssuer(t *testing.T) {
+	rootOptions := cscaCAOptions(0)
+	rootOptions.notYetValid = true
+	root := makeCscaTestCert(t, "future-root", nil, rootOptions)
+	leaf := makeCscaTestCert(t, "leaf", &root, cscaCAOptions(0))
+	if _, err := VerifyCscaChain(cscaConfig(), leaf.der, nil, root.der, CscaChainOptions{}); err == nil {
+		t.Fatal("expected not-yet-valid issuer rejection")
+	}
+}
+
+func TestVerifyCscaChainRejectsIssuerSubjectDNMismatch(t *testing.T) {
+	root := makeCscaTestCert(t, "real-root", nil, cscaCAOptions(0))
+	wrongIssuerOptions := cscaCAOptions(0)
+	wrongIssuerOptions.subjectKeyID = root.cert.SubjectKeyId
+	wrongIssuer := makeCscaTestCert(t, "different-subject", nil, wrongIssuerOptions)
+	leaf := makeCscaTestCert(t, "leaf", &root, cscaCAOptions(0))
+	if _, err := VerifyCscaChain(cscaConfig(), leaf.der, wrongIssuer.der, wrongIssuer.der, CscaChainOptions{}); err == nil {
+		t.Fatal("expected issuer/subject DN mismatch rejection")
 	}
 }
