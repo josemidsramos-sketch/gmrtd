@@ -51,7 +51,7 @@ func TestVerifyAndBuildCscaPoolAcceptsValidSignedBundle(t *testing.T) {
 
 func TestVerifyAndBuildCscaPoolRejectsTamperedManifestAndBundle(t *testing.T) {
 	now := time.Now()
-	raw, sig, bundle, pub := signedTestBundle(t, 7, now.Add(-time.Hour), now.Add(time.Hour))
+	raw, sig, bundle, pub, _ := signedTestBundle(t, 7, now.Add(-time.Hour), now.Add(time.Hour))
 
 	t.Run("manifest tampered", func(t *testing.T) {
 		tampered := append([]byte(nil), raw...)
@@ -72,7 +72,7 @@ func TestVerifyAndBuildCscaPoolRejectsTamperedManifestAndBundle(t *testing.T) {
 
 func TestVerifyAndBuildCscaPoolRejectsWrongKeyExpiredAndRollback(t *testing.T) {
 	now := time.Now()
-	raw, sig, bundle, pub := signedTestBundle(t, 7, now.Add(-2*time.Hour), now.Add(-time.Hour))
+	raw, sig, bundle, pub, _ := signedTestBundle(t, 7, now.Add(-2*time.Hour), now.Add(-time.Hour))
 
 	t.Run("expired", func(t *testing.T) {
 		if _, _, err := VerifyAndBuildCscaPool(raw, sig, bundle, pub, 1, now); err == nil {
