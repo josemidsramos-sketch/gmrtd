@@ -245,6 +245,15 @@ func newExplicitCscaCertPool(certificatesDER []byte) (cms.CertPool, error) {
 	return pool, nil
 }
 
+// resolveCscaCertPool returns an explicitly supplied pool without consulting the
+// bundled default loader. The fallback is used only by legacy constructors.
+func resolveCscaCertPool(explicit cms.CertPool, fallback func() (cms.CertPool, error)) (cms.CertPool, error) {
+	if explicit != nil {
+		return explicit, nil
+	}
+	return fallback()
+}
+
 // sets the APDU Max LE (1..65536) (0 to disable override)
 func (r *Reader) SetApduMaxLe(maxRead int) error {
 	if maxRead < 0 || maxRead > 65536 {
@@ -391,12 +400,9 @@ func (r *Reader) ReadDocument(password *MrtdPassword, atr, ats []byte) (doc *Doc
 		nfc.SetMaxLe(r.maxRead)
 	}
 
-	certPool := r.cscaCertPool
-	if certPool == nil {
-		certPool, err = getCscaCertPool()
-		if err != nil {
-			return nil, fmt.Errorf("[ReadDocument] getCscaCertPool error: %w", err)
-		}
+	certPool, err := resolveCscaCertPool(r.cscaCertPool, getCscaCertPool)
+	if err != nil {
+		return nil, fmt.Errorf("[ReadDocument] getCscaCertPool error: %w", err)
 	}
 
 	gmrtdReader, err := r.newGmrtdReader(nfc, certPool)
@@ -563,12 +569,9 @@ func (v *Verifier) Verify(data []byte) (doc *Document, err error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 
-	certPool := v.cscaCertPool
-	if certPool == nil {
-		certPool, err = getCscaCertPool()
-		if err != nil {
-			return nil, fmt.Errorf("[Verify] getCscaCertPool error: %w", err)
-		}
+	certPool, err := resolveCscaCertPool(v.cscaCertPool, getCscaCertPool)
+	if err != nil {
+		return nil, fmt.Errorf("[Verify] getCscaCertPool error: %w", err)
 	}
 
 	gmrtdVerifier := verifier.NewVerifier(certPool)
