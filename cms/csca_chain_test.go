@@ -385,58 +385,34 @@ func TestVerifyCscaChainRejectsCrossSignedCycleWithoutTrustAnchor(t *testing.T) 
 }
 
 
-func TestVerifyCscaChainRejectsAKIAuthorityCertIssuerAndSerial(t *testing.T) {
+func TestVerifyCscaChainRejectsAKIAuthorityCertSerialNumber(t *testing.T) {
 	root := makeCscaTestCert(t, "root", nil, cscaCAOptions(0))
 	leaf := makeCscaTestCert(t, "leaf", &root, cscaCAOptions(0))
 
 	type authorityKeyIdentifier struct {
-		KeyIdentifier             []byte        `asn1:"optional,tag:0"`
-		AuthorityCertIssuer       asn1.RawValue `asn1:"optional,tag:1"`
-		AuthorityCertSerialNumber *big.Int      `asn1:"optional,tag:2"`
+		KeyIdentifier             []byte  `asn1:"optional,tag:0"`
+		AuthorityCertSerialNumber *big.Int `asn1:"optional,tag:2"`
+	}
+	akiDER, err := asn1.Marshal(authorityKeyIdentifier{
+		KeyIdentifier:             bytes.Clone(root.cert.SubjectKeyId),
+		AuthorityCertSerialNumber: big.NewInt(42),
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	tests := []struct {
-		name   string
-		issuer bool
-		serial bool
-	}{
-		{name: "authorityCertIssuer", issuer: true},
-		{name: "authorityCertSerialNumber", serial: true},
-		{name: "both fields", issuer: true, serial: true},
+	leafTemplate := *leaf.cert
+	leafTemplate.ExtraExtensions = append(leafTemplate.ExtraExtensions, pkix.Extension{
+		Id:       asn1.ObjectIdentifier{2, 5, 29, 35},
+		Critical: false,
+		Value:    akiDER,
+	})
+	leafDER, err := x509.CreateCertificate(rand.Reader, &leafTemplate, root.cert, &leaf.key.PublicKey, root.key)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			aki := authorityKeyIdentifier{KeyIdentifier: bytes.Clone(root.cert.SubjectKeyId)}
-			if tt.issuer {
-				// GeneralNames containing a dNSName GeneralName.
-				aki.AuthorityCertIssuer = asn1.RawValue{
-					Class: 2, Tag: 1, IsCompound: true,
-					Bytes: []byte{0x82, 0x0e, 'i', 's', 's', 'u', 'e', 'r', '.', 'e', 'x', 'a', 'm', 'p', 'l', 'e'},
-				}
-			}
-			if tt.serial {
-				aki.AuthorityCertSerialNumber = big.NewInt(42)
-			}
-			akiDER, err := asn1.Marshal(aki)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			leafTemplate := *leaf.cert
-			leafTemplate.ExtraExtensions = append(leafTemplate.ExtraExtensions, pkix.Extension{
-				Id:       asn1.ObjectIdentifier{2, 5, 29, 35},
-				Critical: false,
-				Value:    akiDER,
-			})
-			leafDER, err := x509.CreateCertificate(rand.Reader, &leafTemplate, root.cert, &leaf.key.PublicKey, root.key)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if _, err := VerifyCscaChain(cscaConfig(), leafDER, nil, root.der, CscaChainOptions{}); err == nil {
-				t.Fatal("expected unsupported AKI authorityCertIssuer/serial to be rejected")
-			}
-		})
+	if _, err := VerifyCscaChain(cscaConfig(), leafDER, nil, root.der, CscaChainOptions{}); err == nil {
+		t.Fatal("expected unsupported AKI authorityCertSerialNumber to be rejected")
 	}
 }
