@@ -164,6 +164,7 @@ type Reader struct {
 
 	status                      ReaderStatus
 	transceiver                 Transceiver
+	cscaCertPool                cms.CertPool // nil uses the bundled default pool
 	maxRead                     int
 	skipPace                    bool
 	skipImages                  bool
@@ -214,6 +215,86 @@ func NewReader(status ReaderStatus, transceiver Transceiver) *Reader {
 	out.status = status
 	out.transceiver = transceiver
 	return &out
+}
+
+// NewReaderWithCscaCertificates returns a Reader that uses only the supplied
+// DER-encoded CSCA certificates. It never falls back to the bundled master list.
+// The caller is responsible for authenticating the provenance and trustworthiness
+// of these certificates before passing them here.
+func NewReaderWithCscaCertificates(status ReaderStatus, transceiver Transceiver, certificatesDER []byte) (*Reader, error) {
+	pool, err := newExplicitCscaCertPool(certificatesDER)
+	if err != nil {
+		return nil, fmt.Errorf("[NewReaderWithCscaCertificates] %w", err)
+	}
+	return &Reader{status: status, transceiver: transceiver, cscaCertPool: pool}, nil
+}
+
+// NewReaderWithSignedCscaMasterList returns a Reader whose CSCA pool is built
+// only from a CMS-signed CSCA Master List. The supplied signerTrustAnchorDER must
+// be authenticated and pinned by the application out-of-band. This verifies the
+// Master List CMS signature against that anchor; it does not decide whether each
+// CSCA in the list should be trusted by the receiving application.
+func NewReaderWithSignedCscaMasterList(status ReaderStatus, transceiver Transceiver, masterListDER, signerTrustAnchorDER []byte) (*Reader, error) {
+	pool, err := newSignedCscaMasterListPool(masterListDER, signerTrustAnchorDER)
+	if err != nil {
+		return nil, fmt.Errorf("[NewReaderWithSignedCscaMasterList] %w", err)
+	}
+	return &Reader{status: status, transceiver: transceiver, cscaCertPool: pool}, nil
+}
+
+// NewVerifierWithSignedCscaMasterList returns a Verifier whose CSCA pool is built
+// only from a CMS-signed CSCA Master List. The supplied signerTrustAnchorDER must
+// be authenticated and pinned by the application out-of-band. This verifies the
+// Master List CMS signature against that anchor; it does not decide whether each
+// CSCA in the list should be trusted by the receiving application.
+func NewVerifierWithSignedCscaMasterList(masterListDER, signerTrustAnchorDER []byte) (*Verifier, error) {
+	pool, err := newSignedCscaMasterListPool(masterListDER, signerTrustAnchorDER)
+	if err != nil {
+		return nil, fmt.Errorf("[NewVerifierWithSignedCscaMasterList] %w", err)
+	}
+	return &Verifier{cscaCertPool: pool}, nil
+}
+
+func newSignedCscaMasterListPool(masterListDER, signerTrustAnchorDER []byte) (cms.CertPool, error) {
+	if len(masterListDER) == 0 {
+		return nil, fmt.Errorf("CSCA Master List must not be empty")
+	}
+	if len(signerTrustAnchorDER) == 0 {
+		return nil, fmt.Errorf("master list signer trust anchor must not be empty")
+	}
+	pool, err := cms.CreateCertPoolFromSignedData(masterListDER, signerTrustAnchorDER)
+	if err != nil {
+		return nil, fmt.Errorf("verify and parse signed CSCA Master List: %w", err)
+	}
+	if len(pool.All()) == 0 {
+		return nil, fmt.Errorf("signed CSCA Master List contains no certificates")
+	}
+	return pool, nil
+}
+
+// newExplicitCscaCertPool parses a non-empty concatenated DER certificate set.
+// Parsing does not establish that any certificate is an authorized ICAO CSCA.
+func newExplicitCscaCertPool(certificatesDER []byte) (cms.CertPool, error) {
+	if len(certificatesDER) == 0 {
+		return nil, fmt.Errorf("CSCA certificate DER must not be empty")
+	}
+	pool := &cms.GenericCertPool{}
+	if err := pool.Add(bytes.Clone(certificatesDER)); err != nil {
+		return nil, fmt.Errorf("parse CSCA certificates: %w", err)
+	}
+	if pool.Count() == 0 {
+		return nil, fmt.Errorf("CSCA certificate DER contains no certificates")
+	}
+	return pool, nil
+}
+
+// resolveCscaCertPool returns an explicitly supplied pool without consulting the
+// bundled default loader. The fallback is used only by legacy constructors.
+func resolveCscaCertPool(explicit cms.CertPool, fallback func() (cms.CertPool, error)) (cms.CertPool, error) {
+	if explicit != nil {
+		return explicit, nil
+	}
+	return fallback()
 }
 
 // sets the APDU Max LE (1..65536) (0 to disable override)
@@ -362,7 +443,7 @@ func (r *Reader) ReadDocument(password *MrtdPassword, atr, ats []byte) (doc *Doc
 		nfc.SetMaxLe(r.maxRead)
 	}
 
-	certPool, err := getCscaCertPool()
+	certPool, err := resolveCscaCertPool(r.cscaCertPool, getCscaCertPool)
 	if err != nil {
 		return nil, fmt.Errorf("[ReadDocument] getCscaCertPool error: %w", err)
 	}
@@ -480,11 +561,24 @@ type Verifier struct {
 
 	aaChallenge   []byte
 	trustedSource bool
+	cscaCertPool  cms.CertPool // nil uses the bundled default pool
 }
 
 // NewVerifier returns a Verifier that verifies against the bundled CSCA master list.
 func NewVerifier() *Verifier {
 	return &Verifier{}
+}
+
+// NewVerifierWithCscaCertificates returns a Verifier that uses only the supplied
+// DER-encoded CSCA certificates. It never falls back to the bundled master list.
+// The caller is responsible for authenticating the provenance and trustworthiness
+// of these certificates before passing them here.
+func NewVerifierWithCscaCertificates(certificatesDER []byte) (*Verifier, error) {
+	pool, err := newExplicitCscaCertPool(certificatesDER)
+	if err != nil {
+		return nil, fmt.Errorf("[NewVerifierWithCscaCertificates] %w", err)
+	}
+	return &Verifier{cscaCertPool: pool}, nil
 }
 
 // WithAAChallenge sets a caller-supplied 8-byte challenge to bind against the
@@ -518,7 +612,7 @@ func (v *Verifier) Verify(data []byte) (doc *Document, err error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 
-	certPool, err := getCscaCertPool()
+	certPool, err := resolveCscaCertPool(v.cscaCertPool, getCscaCertPool)
 	if err != nil {
 		return nil, fmt.Errorf("[Verify] getCscaCertPool error: %w", err)
 	}
