@@ -92,7 +92,6 @@ func TestExplicitCscaConstructorsRejectEmptyAndMalformedDER(t *testing.T) {
 	}
 }
 
-
 func TestExplicitCscaPoolDoesNotDependOnCallerBufferAfterConstruction(t *testing.T) {
 	der := testCSCACertificateDER(t)
 	reader, err := NewReaderWithCscaCertificates(nil, nil, der)
