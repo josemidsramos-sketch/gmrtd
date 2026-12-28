@@ -257,3 +257,23 @@ func TestVerifyCscaChainRejectsIssuerSubjectDNMismatch(t *testing.T) {
 		t.Fatal("expected issuer/subject DN mismatch rejection")
 	}
 }
+
+func TestVerifyCscaChainBacktracksAcrossMultipleIssuerCandidates(t *testing.T) {
+	root := makeCscaTestCert(t, "root", nil, cscaCAOptions(1))
+	leaf := makeCscaTestCert(t, "leaf", &root, cscaCAOptions(0))
+
+	// This candidate has the same issuer DN and SKI as the real root, but a
+	// different public key. It is deliberately listed first and must be rejected
+	// when the child's signature is checked; the explicit root must then succeed.
+	wrongIssuerOptions := cscaCAOptions(0)
+	wrongIssuerOptions.subjectKeyID = root.cert.SubjectKeyId
+	wrongIssuer := makeCscaTestCert(t, "root", nil, wrongIssuerOptions)
+
+	path, err := VerifyCscaChain(cscaConfig(), leaf.der, wrongIssuer.der, root.der, CscaChainOptions{})
+	if err != nil {
+		t.Fatalf("expected verifier to backtrack to valid explicit root: %v", err)
+	}
+	if len(path) != 1 || !bytes.Equal(path[0], root.der) {
+		t.Fatalf("returned path does not end at the explicit root")
+	}
+}
