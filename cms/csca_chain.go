@@ -85,7 +85,7 @@ func VerifyCscaChain(config *CMSConfig, leafDER, candidateDER, trustAnchorDER []
 		if aki == nil || len(aki.KeyIdentifier) == 0 {
 			return nil, fmt.Errorf("child certificate has no AKI keyIdentifier")
 		}
-		if len(aki.AuthorityCertIssuer.FullBytes) > 0 || len(aki.AuthorityCertSerialNumber.FullBytes) > 0 {
+		if len(aki.AuthorityCertIssuer) > 0 || len(aki.AuthorityCertSerialNumber) > 0 {
 			return nil, fmt.Errorf("AKI authorityCertIssuer/serial matching is not supported; refusing ambiguous path")
 		}
 
@@ -174,8 +174,8 @@ func validateCscaCAProfile(config *CMSConfig, cert *Certificate) error {
 	if err != nil {
 		return fmt.Errorf("parse keyUsage: %w", err)
 	}
-	if ku == nil || !ku.HasBit(KeyUsageKeyCertSign) {
-		return fmt.Errorf("trust anchor lacks keyCertSign")
+	if ku == nil || !ku.HasBit(KeyUsageKeyCertSign) || !ku.HasBit(KeyUsageCRLSign) {
+		return fmt.Errorf("trust anchor must include keyCertSign and cRLSign")
 	}
 	return checkValidityPeriod(cert.TbsCertificate.Validity, config.ReferenceTime)
 }
