@@ -50,6 +50,13 @@ func VerifyAndBuildCscaPool(manifestJSON, signature, bundleDER []byte, trustedPu
 	} else if !errors.Is(err, io.EOF) {
 		return nil, manifest, fmt.Errorf("decode trailing CSCA manifest data: %w", err)
 	}
+	canonicalJSON, err := json.Marshal(manifest)
+	if err != nil {
+		return nil, manifest, fmt.Errorf("canonicalize CSCA manifest: %w", err)
+	}
+	if !bytes.Equal(manifestJSON, canonicalJSON) {
+		return nil, manifest, errors.New("CSCA manifest is not in canonical JSON form")
+	}
 	if manifest.SchemaVersion != 1 {
 		return nil, manifest, fmt.Errorf("unsupported CSCA manifest schema version %d", manifest.SchemaVersion)
 	}
