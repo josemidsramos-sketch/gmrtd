@@ -12,50 +12,88 @@ import (
 
 func signedTestBundle(t *testing.T, sequence uint64, issuedAt, expiresAt time.Time) ([]byte, []byte, []byte, ed25519.PublicKey) {
 	t.Helper()
+
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	bundle := testCSCACertificateDER(t)
 	digest := sha256.Sum256(bundle)
-	manifest := SignedCscaManifest{SchemaVersion:1, Sequence:sequence, IssuedAt:issuedAt.Unix(), ExpiresAt:expiresAt.Unix(), BundleSHA256:hex.EncodeToString(digest[:])}
+	manifest := SignedCscaManifest{
+		SchemaVersion: 1,
+		Sequence:      sequence,
+		IssuedAt:      issuedAt.Unix(),
+		ExpiresAt:     expiresAt.Unix(),
+		BundleSHA256:  hex.EncodeToString(digest[:]),
+	}
 	raw, err := json.Marshal(manifest)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	return raw, ed25519.Sign(priv, raw), bundle, pub
 }
 
 func TestVerifyAndBuildCscaPoolAcceptsValidSignedBundle(t *testing.T) {
-	now:=time.Now()
-	raw,sig,bundle,pub:=signedTestBundle(t,7,now.Add(-time.Hour),now.Add(time.Hour))
-	pool,manifest,err:=VerifyAndBuildCscaPool(raw,sig,bundle,pub,7,now)
-	if err!=nil { t.Fatalf("VerifyAndBuildCscaPool: %v",err) }
-	if manifest.Sequence!=7 { t.Fatalf("sequence=%d, want 7",manifest.Sequence) }
-	assertSingleExplicitCertificate(t,pool)
+	now := time.Now()
+	raw, sig, bundle, pub := signedTestBundle(t, 7, now.Add(-time.Hour), now.Add(time.Hour))
+
+	pool, manifest, err := VerifyAndBuildCscaPool(raw, sig, bundle, pub, 7, now)
+	if err != nil {
+		t.Fatalf("VerifyAndBuildCscaPool: %v", err)
+	}
+	if manifest.Sequence != 7 {
+		t.Fatalf("sequence = %d, want 7", manifest.Sequence)
+	}
+	assertSingleExplicitCertificate(t, pool)
 }
 
 func TestVerifyAndBuildCscaPoolRejectsTamperedManifestAndBundle(t *testing.T) {
-	now:=time.Now()
-	raw,sig,bundle,pub:=signedTestBundle(t,7,now.Add(-time.Hour),now.Add(time.Hour))
-	t.Run("manifest tampered",func(t *testing.T){
-		tampered:=append([]byte(nil),raw...); tampered[len(tampered)-2]^=1
-		if _,_,err:=VerifyAndBuildCscaPool(tampered,sig,bundle,pub,1,now); err==nil { t.Fatal("expected signature failure") }
+	now := time.Now()
+	raw, sig, bundle, pub := signedTestBundle(t, 7, now.Add(-time.Hour), now.Add(time.Hour))
+
+	t.Run("manifest tampered", func(t *testing.T) {
+		tampered := append([]byte(nil), raw...)
+		tampered[len(tampered)-2] ^= 1
+		if _, _, err := VerifyAndBuildCscaPool(tampered, sig, bundle, pub, 1, now); err == nil {
+			t.Fatal("expected signature failure")
+		}
 	})
-	t.Run("bundle tampered",func(t *testing.T){
-		tampered:=append([]byte(nil),bundle...); tampered[len(tampered)-1]^=1
-		if _,_,err:=VerifyAndBuildCscaPool(raw,sig,tampered,pub,1,now); err==nil { t.Fatal("expected digest failure") }
+
+	t.Run("bundle tampered", func(t *testing.T) {
+		tampered := append([]byte(nil), bundle...)
+		tampered[len(tampered)-1] ^= 1
+		if _, _, err := VerifyAndBuildCscaPool(raw, sig, tampered, pub, 1, now); err == nil {
+			t.Fatal("expected digest failure")
+		}
 	})
 }
 
 func TestVerifyAndBuildCscaPoolRejectsWrongKeyExpiredAndRollback(t *testing.T) {
-	now:=time.Now()
-	raw,sig,bundle,pub:=signedTestBundle(t,7,now.Add(-2*time.Hour),now.Add(-time.Hour))
-	t.Run("expired",func(t *testing.T){
-		if _,_,err:=VerifyAndBuildCscaPool(raw,sig,bundle,pub,1,now); err==nil { t.Fatal("expected expired manifest rejection") }
+	now := time.Now()
+	raw, sig, bundle, pub := signedTestBundle(t, 7, now.Add(-2*time.Hour), now.Add(-time.Hour))
+
+	t.Run("expired", func(t *testing.T) {
+		if _, _, err := VerifyAndBuildCscaPool(raw, sig, bundle, pub, 1, now); err == nil {
+			t.Fatal("expected expired manifest rejection")
+		}
 	})
-	raw,sig,bundle,pub=signedTestBundle(t,7,now.Add(-time.Hour),now.Add(time.Hour))
-	t.Run("rollback",func(t *testing.T){
-		if _,_,err:=VerifyAndBuildCscaPool(raw,sig,bundle,pub,8,now); err==nil { t.Fatal("expected rollback rejection") }
+
+	raw, sig, bundle, pub = signedTestBundle(t, 7, now.Add(-time.Hour), now.Add(time.Hour))
+	t.Run("rollback", func(t *testing.T) {
+		if _, _, err := VerifyAndBuildCscaPool(raw, sig, bundle, pub, 8, now); err == nil {
+			t.Fatal("expected rollback rejection")
+		}
 	})
-	t.Run("wrong publisher key",func(t *testing.T){
-		wrong,_,err:=ed25519.GenerateKey(rand.Reader); if err!=nil { t.Fatal(err) }
-		if _,_,err:=VerifyAndBuildCscaPool(raw,sig,bundle,wrong,1,now); err==nil { t.Fatal("expected signature rejection") }
+
+	t.Run("wrong publisher key", func(t *testing.T) {
+		wrong, _, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := VerifyAndBuildCscaPool(raw, sig, bundle, wrong, 1, now); err == nil {
+			t.Fatal("expected signature rejection")
+		}
 	})
 }
