@@ -186,6 +186,12 @@ func ParseOCSPRevokedInfo(status asn1.RawValue) (*OCSPRevokedInfo, error) {
 	if err != nil || len(rest) != 0 || revoked.RevocationTime.IsZero() {
 		return nil, fmt.Errorf("decode OCSP RevokedInfo")
 	}
+	if revoked.Reason != nil {
+		reason := int(*revoked.Reason)
+		if reason < 0 || reason > 10 || reason == 7 {
+			return nil, fmt.Errorf("OCSP RevokedInfo contains invalid CRLReason %d", reason)
+		}
+	}
 	revoked.RevocationTime = revoked.RevocationTime.UTC()
 	return &revoked, nil
 }
