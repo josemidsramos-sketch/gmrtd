@@ -462,3 +462,18 @@ func TestVerifyAndEvaluateOCSPResponseUsesSignedResponseData(t *testing.T) {
 	}
 }
 
+func TestVerifyAndEvaluateOCSPResponseRejectsTamperedSignedResponseData(t *testing.T) {
+	issuerFixture := makeCscaTestCert(t, "ocsp-integrated-response-data-issuer", nil, cscaCAOptions(0))
+	targetFixture := makeCscaTestCert(t, "ocsp-integrated-response-data-target", &issuerFixture, cscaTestOptions{
+		isCA: false,
+		keyUsage: x509.KeyUsageDigitalSignature,
+	})
+	basic, issuer, target := makeAuthenticatedOCSPFixture(t, issuerFixture, targetFixture)
+	basic.TBSResponseData.Raw = append([]byte(nil), basic.TBSResponseData.Raw...)
+	basic.TBSResponseData.Raw[len(basic.TBSResponseData.Raw)-1] ^= 0x01
+
+	status, err := VerifyAndEvaluateOCSPResponse(cscaConfig(), basic, &target[0], &issuer[0], &issuer[0], cscaTestTime)
+	if err == nil || status != OCSPStatusUnknown {
+		t.Fatalf("tampered signed ResponseData was not rejected: status=%q err=%v", status, err)
+	}
+}
