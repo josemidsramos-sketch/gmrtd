@@ -210,6 +210,42 @@ func TestEvaluateOCSPCertStatusRejectsMissingReferenceAndDuplicate(t *testing.T)
 	}
 }
 
+func TestParseOCSPRevokedInfoWithoutOptionalReason(t *testing.T) {
+	revocationTime := cscaTestTime.Add(-2 * time.Hour)
+	revokedDER, err := asn1.Marshal(struct {
+		RevocationTime time.Time
+	}{RevocationTime: revocationTime})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sequence asn1.RawValue
+	if rest, err := asn1.Unmarshal(revokedDER, &sequence); err != nil || len(rest) != 0 {
+		t.Fatalf("parse RevokedInfo fixture: %v", err)
+	}
+	parsed, err := ParseOCSPRevokedInfo(asn1.RawValue{
+		Class: asn1.ClassContextSpecific, Tag: 1, IsCompound: true, Bytes: sequence.Bytes,
+	})
+	if err != nil {
+		t.Fatalf("parse RevokedInfo without optional reason: %v", err)
+	}
+	if !parsed.RevocationTime.Equal(revocationTime) || parsed.Reason != nil {
+		t.Fatalf("unexpected optional reason result: time=%v reason=%v", parsed.RevocationTime, parsed.Reason)
+	}
+}
+
+func TestParseOCSPRevokedInfoRejectsMalformedChoice(t *testing.T) {
+	tests := []asn1.RawValue{
+		{Class: asn1.ClassContextSpecific, Tag: 1, IsCompound: false, Bytes: []byte{1}},
+		{Class: asn1.ClassContextSpecific, Tag: 2, IsCompound: true, Bytes: []byte{0x30, 0x00}},
+		{Class: asn1.ClassUniversal, Tag: asn1.TagSequence, IsCompound: true, Bytes: []byte{0x30, 0x00}},
+	}
+	for i, status := range tests {
+		if _, err := ParseOCSPRevokedInfo(status); err == nil {
+			t.Errorf("malformed revoked status %d was accepted", i)
+		}
+	}
+}
+
 func TestParseOCSPRevokedInfoPreservesReason(t *testing.T) {
 	revocationTime := cscaTestTime.Add(-time.Hour)
 	reason := asn1.Enumerated(1) // keyCompromise
