@@ -454,9 +454,7 @@ func TestVerifyAndEvaluateOCSPResponseUsesSignedResponseData(t *testing.T) {
 	// must not change the status evaluated by the authenticated entry point.
 	basic.TBSResponseData.Responses[0].CertStatus = asn1.RawValue{
 		Class: asn1.ClassContextSpecific,
-		Tag: 1,
-		IsCompound: true,
-		Bytes: []byte{0x18, 0x0f, 0x32, 0x30, 0x32, 0x36, 0x31, 0x32, 0x32, 0x38, 0x32, 51, 0x30, 0x30, 0x5a},
+		Tag: 2,
 	}
 	status, err := VerifyAndEvaluateOCSPResponse(cscaConfig(), basic, &target[0], &issuer[0], &issuer[0], cscaTestTime)
 	if err != nil || status != OCSPStatusGood {
