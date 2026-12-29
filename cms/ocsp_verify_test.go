@@ -16,12 +16,17 @@ import (
 
 func makeSignedTestBasicOCSP(t *testing.T, responder cscaTestCert) *BasicOCSPResponse {
 	t.Helper()
-	name := responder.cert.RawSubject
+	var subjectName asn1.RawValue
+	if rest, err := asn1.Unmarshal(responder.cert.RawSubject, &subjectName); err != nil || len(rest) != 0 || subjectName.Tag != asn1.TagSequence {
+		t.Fatalf("parse responder subject name: %v", err)
+	}
+	// ResponderID.byName is [1] Name with IMPLICIT tagging, so its
+	// contents are the RDNSequence members, not a nested SEQUENCE TLV.
 	responderID := asn1.RawValue{
 		Class: asn1.ClassContextSpecific,
 		Tag: 1,
 		IsCompound: true,
-		Bytes: name,
+		Bytes: subjectName.Bytes,
 	}
 	data := OCSPResponseData{
 		ResponderID: responderID,
