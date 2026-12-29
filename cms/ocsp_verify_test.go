@@ -119,3 +119,44 @@ func TestMatchOCSPResponderIDByKey(t *testing.T) {
 		t.Fatal("malformed byKey hash length was accepted")
 	}
 }
+
+
+func TestParseOCSPResponsePreservesImplicitByKey(t *testing.T) {
+	responder := makeCscaTestCert(t, "ocsp-wire-bykey", nil, cscaCAOptions(0))
+	parsed, err := ParseCertificates(responder.der)
+	if err != nil || len(parsed) != 1 {
+		t.Fatalf("parse responder certificate: %v", err)
+	}
+	keyHash := sha1.Sum(parsed[0].TbsCertificate.SubjectPublicKeyInfo.SubjectPublicKey.Bytes)
+	data := OCSPResponseData{
+		ResponderID: asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 2, Bytes: keyHash[:]},
+		ProducedAt: cscaTestTime,
+		Responses: []OCSPSingleResponse{{
+			CertID: OCSPCertID{
+				HashAlgorithm: AlgorithmIdentifier{Algorithm: asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 2, 1}},
+				IssuerNameHash: []byte{1}, IssuerKeyHash: []byte{2}, SerialNumber: big.NewInt(1),
+			},
+			CertStatus: asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0},
+			ThisUpdate: cscaTestTime,
+		}},
+	}
+	dataDER, err := asn1.Marshal(data)
+	if err != nil { t.Fatal(err) }
+	basicDER, err := asn1.Marshal(struct {
+		TBSResponseData asn1.RawValue
+		SignatureAlgorithm AlgorithmIdentifier
+		Signature asn1.BitString
+	}{asn1.RawValue{FullBytes: dataDER}, AlgorithmIdentifier{Algorithm: asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 2}}, asn1.BitString{Bytes: []byte{1}, BitLength: 8}})
+	if err != nil { t.Fatal(err) }
+	outerDER, err := asn1.Marshal(OCSPResponse{Status: 0, ResponseBytes: &OCSPResponseBytes{ResponseType: oidOCSPBasicResponse, Response: basicDER}})
+	if err != nil { t.Fatal(err) }
+	_, basic, err := ParseOCSPResponse(outerDER)
+	if err != nil { t.Fatalf("parse OCSP response with byKey: %v", err) }
+	if basic.TBSResponseData.ResponderID.IsCompound {
+		t.Fatal("parsed byKey ResponderID must be primitive")
+	}
+	ok, err := MatchOCSPResponderID(cscaConfig(), basic.TBSResponseData.ResponderID, &parsed[0])
+	if err != nil || !ok {
+		t.Fatalf("parsed byKey did not match responder certificate: ok=%v err=%v", ok, err)
+	}
+}
