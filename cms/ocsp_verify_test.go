@@ -64,6 +64,21 @@ func makeSignedTestBasicOCSP(t *testing.T, responder cscaTestCert) *BasicOCSPRes
 
 func bigOneForOCSPTest() *big.Int { return big.NewInt(1) }
 
+func TestAuthorizeOCSPResponderRejectsCertificatesWithoutRawDER(t *testing.T) {
+	fixture := makeCscaTestCert(t, "ocsp-missing-raw", nil, cscaCAOptions(0))
+	parsed, err := ParseCertificates(fixture.der)
+	if err != nil || len(parsed) != 1 {
+		t.Fatalf("parse issuer certificate: %v", err)
+	}
+	responder := parsed[0]
+	issuer := parsed[0]
+	responder.Raw = nil
+	issuer.Raw = nil
+	if err := AuthorizeOCSPResponder(cscaConfig(), &responder, &issuer, cscaTestTime); err == nil {
+		t.Fatal("certificates without original DER were accepted as identical issuer/responder")
+	}
+}
+
 func TestAuthorizeOCSPResponderAllowsTrustedIssuerAndChecksValidity(t *testing.T) {
 	issuerFixture := makeCscaTestCert(t, "ocsp-trusted-issuer", nil, cscaCAOptions(0))
 	parsed, err := ParseCertificates(issuerFixture.der)
