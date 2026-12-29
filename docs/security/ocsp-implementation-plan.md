@@ -1,0 +1,103 @@
+# OCSP validation implementation plan
+
+## Status
+
+Implementation plan only. This document does not implement OCSP, does not change certificate verification behavior, and does not make any revocation decision.
+
+This branch is isolated from the default branch and starts at the CRL work currently proposed in PR #6. It must remain unmerged until implementation and CI evidence are reviewed.
+
+## Existing Gmrtd primitives confirmed in the code
+
+The implementation should stay inside package `cms` and reuse:
+
+- `CMSConfig.Parser` for strict ASN.1 decoding.
+- `CMSConfig.Hasher` / `CryptoHashByOid` for CertID hashes and signed response data.
+- `AlgorithmIdentifier.signatureVerifier` and its `verify` method for BasicOCSPResponse signatures.
+- `Certificate.VerifyWithConfig` and `CertPool` for responder certificate path verification.
+- `Certificate.TbsCertificate.Extensions` for KeyUsage, EKU, validity, and critical-extension checks.
+- Explicit `CMSConfig.ReferenceTime`; no implicit wall-clock decision in the validation core.
+
+Do not replace these with Go standard-library X.509 signature/path validation as a shortcut. That could reject algorithms supported by Gmrtd or create inconsistent trust behavior.
+
+## Proposed public API
+
+Add a separate API, rather than changing the existing CRL function:
+
+```go
+type OCSPStatus string
+
+const (
+    OCSPStatusGood OCSPStatus = "good"
+    OCSPStatusRevoked OCSPStatus = "revoked"
+    OCSPStatusUnknown OCSPStatus = "unknown"
+)
+
+func VerifyCertificateOCSP(
+    config *CMSConfig,
+    responseDER []byte,
+    certificate *Certificate,
+    issuer *Certificate,
+    responderCerts CertPool,
+) (OCSPStatus, error)
+```
+
+The caller must supply the target certificate, its independently trusted issuer, and any responder certificates needed to build the authorized responder path. The verifier must not fetch network resources or discover trust anchors implicitly.
+
+## Required validation sequence
+
+1. Strictly parse the outer `OCSPResponse`; reject trailing bytes, unsupported response status, missing response bytes, and unsupported response type.
+2. Strictly parse `BasicOCSPResponse`, retaining the exact DER bytes of `ResponseData` for signature verification.
+3. Require exactly one unambiguous `SingleResponse` matching the target certificate's `CertID`. Reject duplicate matching responses and ambiguous matches.
+4. Compute the issuer name hash from the DER-encoded issuer subject Name and the issuer key hash from the subjectPublicKey BIT STRING contents (not the complete SubjectPublicKeyInfo). Use the hash algorithm named in CertID through the configured Gmrtd hasher.
+5. Compare the CertID serial number exactly with the target certificate serial.
+6. Verify the BasicOCSPResponse signature using the existing Gmrtd signature verifier over the exact DER `ResponseData`.
+7. Resolve the signer as either the issuer itself or a delegated responder certificate included in the response or caller-supplied pool. Do not trust an embedded certificate merely because it is embedded.
+8. For a delegated responder, verify its certificate path to the supplied issuer/trust context at the explicit reference time, require the OCSP Signing EKU (1.3.6.1.5.5.7.3.9), enforce applicable KeyUsage and validity, and verify that the responder certificate is authorized by the issuer. Reject unsupported or ambiguous responder authorization.
+9. Validate `producedAt`, `thisUpdate`, and optional `nextUpdate` against the explicit reference time with a documented clock-skew policy. Until a policy is implemented and tested, reject absent `nextUpdate` conservatively.
+10. Preserve revocation time and reason when status is revoked. Interpret `revoked` at the requested historical reference time, not simply by the current wall clock.
+11. Return `good` only after signature, signer authorization, CertID, and freshness checks all pass. Return `unknown` plus an error for malformed, unsupported, stale, unauthenticated, conflicting, or inconclusive evidence.
+
+## ASN.1 structures to add
+
+Implement RFC 6960 structures locally in `cms/ocsp.go`, keeping signed and nested values as `asn1.RawValue` / `asn1.RawContent` where exact DER is required:
+
+- `OCSPResponse`, `ResponseBytes`
+- `BasicOCSPResponse`
+- `ResponseData`, `ResponderID`
+- `SingleResponse`, `CertID`
+- `CertStatus` CHOICE
+- `RevokedInfo`
+- `OCSPExtension` and response/single-response extension containers
+
+Validate CHOICE tags and reject unsupported critical extensions. Do not treat an unrecognized response extension as harmless when critical.
+
+## Security and interoperability constraints
+
+- No network access inside the cryptographic core.
+- No automatic promotion of response-embedded certificates to trust anchors.
+- Reject unsupported hash/signature algorithms, malformed DER, duplicate extensions, duplicate matching SingleResponses, and unknown critical extensions.
+- Enforce bounded response size and bounded embedded-certificate count before expensive work.
+- Do not accept a delegated responder solely because its subject name matches the ResponderID; verify its certificate and authorization.
+- Do not confuse OCSP response signature validity with trust in the responder.
+- A `good` OCSP status is not proof of full ePassport authentication, Passive Authentication, NFC chip authenticity, or document-holder identity.
+
+## Required tests before implementation can be considered complete
+
+Use synthetic certificates and OCSP responses only; no personal passport data is required.
+
+- Valid issuer-signed response: good and revoked.
+- Valid delegated responder with OCSP Signing EKU.
+- Delegated responder without OCSP Signing EKU.
+- Untrusted, expired, not-yet-valid, or revoked responder certificate.
+- Tampered response signature and wrong signer.
+- Wrong issuer name hash, wrong issuer key hash, wrong serial, unsupported CertID hash.
+- Stale response, future thisUpdate, future producedAt, and missing nextUpdate.
+- Duplicate matching SingleResponses and conflicting statuses.
+- Unknown critical extensions and malformed/trailing DER.
+- Unsupported response type and unsuccessful outer response status.
+- Resource-limit tests for oversized response and excessive embedded certificates.
+- Historical validation around revocationTime.
+
+## Acceptance criteria
+
+The implementation is not complete until all tests run in CI on the exact head commit, all failures are resolved, and the PR description accurately lists supported and rejected cases. No merge or deployment is authorized by this plan.
