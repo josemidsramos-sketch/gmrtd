@@ -61,7 +61,17 @@ func MatchOCSPResponderID(config *CMSConfig, responderID asn1.RawValue, responde
 		if !responderID.IsCompound {
 			return false, fmt.Errorf("OCSP responder byName must be constructed")
 		}
-		name, err := ParseRDNSequence(responderID.Bytes)
+		// byName is [1] Name with IMPLICIT tagging. RawValue.Bytes contains
+		// the contents of the Name SEQUENCE, without its universal SEQUENCE tag.
+		// ParseRDNSequence expects a complete DER-encoded Name, so restore it.
+		nameDER, err := asn1.Marshal(asn1.RawValue{
+			Class: asn1.ClassUniversal, Tag: asn1.TagSequence,
+			IsCompound: true, Bytes: responderID.Bytes,
+		})
+		if err != nil {
+			return false, fmt.Errorf("encode OCSP responder name: %w", err)
+		}
+		name, err := ParseRDNSequence(nameDER)
 		if err != nil {
 			return false, fmt.Errorf("parse OCSP responder name: %w", err)
 		}
