@@ -2,6 +2,7 @@ package cms
 
 import (
 	"crypto/ecdsa"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/asn1"
@@ -49,7 +50,7 @@ func TestVerifyAndEvaluateOCSPResponseWithCRLAcceptsDelegatedResponder(t *testin
 		t.Fatalf("marshal delegated ResponseData: %v", err)
 	}
 	digest := sha256.Sum256(dataDER)
-	signature, err := ecdsa.SignASN1(nil, responderFixture.key, digest[:])
+	signature, err := ecdsa.SignASN1(rand.Reader, responderFixture.key, digest[:])
 	if err != nil {
 		t.Fatalf("sign delegated OCSP response: %v", err)
 	}
