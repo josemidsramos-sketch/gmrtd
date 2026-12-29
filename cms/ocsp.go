@@ -227,3 +227,52 @@ func ValidateOCSPFreshness(producedAt, thisUpdate time.Time, nextUpdate *time.Ti
 	return nil
 }
 
+// EvaluateOCSPCertStatus selects exactly one SingleResponse for the target
+// certificate and evaluates its status at referenceTime. This function does
+// NOT authenticate the BasicOCSPResponse signature or responder; callers must
+// not treat its result as trusted revocation evidence until those checks exist.
+func EvaluateOCSPCertStatus(config *CMSConfig, basic *BasicOCSPResponse, certificate, issuer *Certificate, referenceTime time.Time) (OCSPStatus, error) {
+	if config == nil || config.Hasher == nil || basic == nil || certificate == nil || issuer == nil {
+		return OCSPStatusUnknown, fmt.Errorf("OCSP response, CMS config, target and issuer are required")
+	}
+	if referenceTime.IsZero() {
+		return OCSPStatusUnknown, fmt.Errorf("OCSP reference time is required")
+	}
+	var matched *OCSPSingleResponse
+	for i := range basic.TBSResponseData.Responses {
+		single := &basic.TBSResponseData.Responses[i]
+		ok, err := MatchOCSPCertID(config, single.CertID, certificate, issuer)
+		if err != nil {
+			return OCSPStatusUnknown, fmt.Errorf("match OCSP CertID at index %d: %w", i, err)
+		}
+		if !ok {
+			continue
+		}
+		if matched != nil {
+			return OCSPStatusUnknown, fmt.Errorf("OCSP response contains duplicate matching SingleResponse entries")
+		}
+		matched = single
+	}
+	if matched == nil {
+		return OCSPStatusUnknown, fmt.Errorf("OCSP response has no matching SingleResponse")
+	}
+	if err := ValidateOCSPFreshness(basic.TBSResponseData.ProducedAt, matched.ThisUpdate, matched.NextUpdate, referenceTime); err != nil {
+		return OCSPStatusUnknown, err
+	}
+	status, revokedAt, err := ParseOCSPSingleResponseStatus(matched.CertStatus)
+	if err != nil {
+		return OCSPStatusUnknown, err
+	}
+	if status == OCSPStatusRevoked {
+		if revokedAt == nil {
+			return OCSPStatusUnknown, fmt.Errorf("revoked OCSP status has no revocation time")
+		}
+		// A revocation with a future revocationTime does not revoke the
+		// certificate at this historical reference time.
+		if revokedAt.After(referenceTime) {
+			return OCSPStatusGood, nil
+		}
+	}
+	return status, nil
+}
+
