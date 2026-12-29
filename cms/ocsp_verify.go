@@ -81,7 +81,7 @@ func MatchOCSPResponderID(config *CMSConfig, responderID asn1.RawValue, responde
 			return false, fmt.Errorf("OCSP responder key hash must be 20-byte SHA-1")
 		}
 		var spki SubjectPublicKeyInfo
-		rest, err = asn1.Unmarshal(responder.TbsCertificate.SubjectPublicKeyInfo.FullBytes, &spki)
+		rest, err := asn1.Unmarshal(responder.TbsCertificate.SubjectPublicKeyInfo.FullBytes, &spki)
 		if err != nil || len(rest) != 0 {
 			return false, fmt.Errorf("parse responder SubjectPublicKeyInfo")
 		}
