@@ -27,7 +27,7 @@ The current branch implements the following lower-level functions in package `cm
 - `MatchOCSPCertID(config, id, certificate, issuer)`: checks serial, issuer-name hash, and issuer-key hash.
 - `ParseOCSPSingleResponseStatus(status)`: decodes good, revoked, and unknown status choices.
 - `ParseOCSPRevokedInfo(status)`: preserves the revocation timestamp and optional RFC 6960 reason code; the compatibility status parser continues to return the timestamp.
-- `ValidateOCSPFreshness(producedAt, thisUpdate, nextUpdate, referenceTime)`: applies the current conservative policy requiring nextUpdate.
+- `ValidateOCSPFreshness(producedAt, thisUpdate, nextUpdate, referenceTime)`: applies the current conservative policy requiring nextUpdate. It permits RFC 6960 pre-produced responses where `producedAt` precedes `thisUpdate`, provided the reference time falls within the `thisUpdate` / `nextUpdate` interval.
 - `EvaluateOCSPCertStatus(config, basic, certificate, issuer, referenceTime)`: selects exactly one matching SingleResponse and evaluates its status; this function alone does not authenticate the response.
 - `MatchOCSPResponderID(config, responderID, responder)`: matches byName or byKey.
 - `AuthorizeOCSPResponder(config, responder, issuer, referenceTime)`: authorizes the issuer itself or a directly delegated responder.
@@ -46,7 +46,7 @@ There is not yet a single convenience function named `VerifyCertificateOCSP`. Th
 6. Verify the BasicOCSPResponse signature using the existing Gmrtd signature verifier over the exact DER `ResponseData`.
 7. The current API requires the caller to supply the responder certificate explicitly. It does not extract, select, or validate certificates embedded in `BasicOCSPResponse`; embedded-certificate resolution remains unimplemented. Never trust an embedded certificate merely because it is embedded.
 8. For a delegated responder supplied by the caller, verify its certificate path to the supplied issuer at the explicit reference time, require the OCSP Signing EKU (1.3.6.1.5.5.7.3.9), enforce `digitalSignature` KeyUsage and validity, and verify that it is directly issued by the supplied issuer. Indirect delegation and responder-certificate revocation checking are not implemented. Both the responder and issuer must retain their original parsed DER; empty raw certificate encodings are rejected to prevent an empty-value equality check from treating two incomplete objects as the same certificate.
-9. Validate `producedAt`, `thisUpdate`, and optional `nextUpdate` against the explicit reference time with a documented clock-skew policy. Until a policy is implemented and tested, reject absent `nextUpdate` conservatively.
+9. Validate `producedAt`, `thisUpdate`, and optional `nextUpdate` against the explicit reference time. `producedAt` may precede `thisUpdate` because RFC 6960 permits pre-produced responses. The current product policy conservatively rejects absent `nextUpdate`, although RFC 6960 permits its omission; this is an explicit interoperability restriction, not a protocol requirement.
 10. Preserve revocation time and reason when status is revoked. Interpret `revoked` at the requested historical reference time, not simply by the current wall clock.
 11. Return `good` only after signature, signer authorization, CertID, and freshness checks all pass. Return `unknown` plus an error for malformed, unsupported, stale, unauthenticated, conflicting, or inconclusive evidence.
 
@@ -86,7 +86,7 @@ Use synthetic certificates and OCSP responses only; no personal passport data is
 - Untrusted, expired, not-yet-valid, or revoked responder certificate (explicit expired and not-yet-valid rejection tests are now present; responder-certificate revocation checking and its test remain unimplemented).
 - Tampered response signature and wrong signer.
 - Wrong issuer name hash, wrong issuer key hash, wrong serial, unsupported CertID hash.
-- Stale response, future thisUpdate, future producedAt, and missing nextUpdate.
+- Stale response, future thisUpdate, future producedAt, valid pre-produced response (`producedAt` before `thisUpdate`), and missing nextUpdate.
 - Duplicate matching SingleResponses and conflicting statuses.
 - Unknown critical extensions and malformed/trailing DER.
 - Unsupported response type and unsuccessful outer response status.
