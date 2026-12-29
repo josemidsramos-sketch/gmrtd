@@ -1,17 +1,17 @@
 package cms
 
 import (
-	"crypto/elliptic"
-	"crypto/x509"
-	"crypto/x509/pkix"
-	"time"
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha1"
 	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/asn1"
 	"math/big"
 	"testing"
+	"time"
 )
 
 func makeSignedTestBasicOCSP(t *testing.T, responder cscaTestCert) *BasicOCSPResponse {
