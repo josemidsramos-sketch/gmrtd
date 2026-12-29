@@ -44,8 +44,8 @@ There is not yet a single convenience function named `VerifyCertificateOCSP`. Th
 4. Compute the issuer name hash from the DER-encoded issuer subject Name and the issuer key hash from the subjectPublicKey BIT STRING contents (not the complete SubjectPublicKeyInfo). Use the hash algorithm named in CertID through the configured Gmrtd hasher.
 5. Compare the CertID serial number exactly with the target certificate serial.
 6. Verify the BasicOCSPResponse signature using the existing Gmrtd signature verifier over the exact DER `ResponseData`.
-7. Resolve the signer as either the issuer itself or a delegated responder certificate included in the response or caller-supplied pool. Do not trust an embedded certificate merely because it is embedded.
-8. For a delegated responder, verify its certificate path to the supplied issuer/trust context at the explicit reference time, require the OCSP Signing EKU (1.3.6.1.5.5.7.3.9), enforce applicable KeyUsage and validity, and verify that the responder certificate is authorized by the issuer. Reject unsupported or ambiguous responder authorization.
+7. The current API requires the caller to supply the responder certificate explicitly. It does not extract, select, or validate certificates embedded in `BasicOCSPResponse`; embedded-certificate resolution remains unimplemented. Never trust an embedded certificate merely because it is embedded.
+8. For a delegated responder supplied by the caller, verify its certificate path to the supplied issuer at the explicit reference time, require the OCSP Signing EKU (1.3.6.1.5.5.7.3.9), enforce `digitalSignature` KeyUsage and validity, and verify that it is directly issued by the supplied issuer. Indirect delegation and responder-certificate revocation checking are not implemented.
 9. Validate `producedAt`, `thisUpdate`, and optional `nextUpdate` against the explicit reference time with a documented clock-skew policy. Until a policy is implemented and tested, reject absent `nextUpdate` conservatively.
 10. Preserve revocation time and reason when status is revoked. Interpret `revoked` at the requested historical reference time, not simply by the current wall clock.
 11. Return `good` only after signature, signer authorization, CertID, and freshness checks all pass. Return `unknown` plus an error for malformed, unsupported, stale, unauthenticated, conflicting, or inconclusive evidence.
@@ -69,7 +69,7 @@ Validate CHOICE tags and reject unsupported critical extensions. Do not treat an
 - No network access inside the cryptographic core.
 - No automatic promotion of response-embedded certificates to trust anchors.
 - Reject unsupported hash/signature algorithms, malformed DER, duplicate extensions, duplicate matching SingleResponses, and unknown critical extensions.
-- Enforce bounded response size and bounded embedded-certificate count before expensive work.
+- Enforce a bounded response size. Embedded-certificate count is not currently parsed or bounded because embedded-certificate extraction and selection are not implemented.
 - Do not accept a delegated responder solely because its subject name matches the ResponderID; verify its certificate and authorization.
 - Do not confuse OCSP response signature validity with trust in the responder.
 - A `good` OCSP status is not proof of full ePassport authentication, Passive Authentication, NFC chip authenticity, or document-holder identity.
@@ -81,7 +81,7 @@ Use synthetic certificates and OCSP responses only; no personal passport data is
 - Valid issuer-signed response: good and revoked.
 - Valid delegated responder with OCSP Signing EKU.
 - Delegated responder without OCSP Signing EKU.
-- Untrusted, expired, not-yet-valid, or revoked responder certificate.
+- Untrusted, expired, not-yet-valid, or revoked responder certificate (expired and revoked responder cases still need explicit tests and revocation-check integration).
 - Tampered response signature and wrong signer.
 - Wrong issuer name hash, wrong issuer key hash, wrong serial, unsupported CertID hash.
 - Stale response, future thisUpdate, future producedAt, and missing nextUpdate.
