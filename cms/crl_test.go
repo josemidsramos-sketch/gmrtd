@@ -193,3 +193,17 @@ func TestVerifyCertificateRevocationRejectsNonPositiveSerial(t *testing.T) {
 		t.Fatalf("expected non-positive serial rejection, got status=%q err=%v", status, err)
 	}
 }
+
+func TestVerifyCertificateRevocationRejectsAtNextUpdateBoundary(t *testing.T) {
+	root := makeCscaTestCert(t, "crl-next-update-boundary", nil, cscaCAOptions(1))
+	issuer := parsedTestIssuer(t, root)
+	nextUpdate := cscaTestTime.Add(time.Hour)
+	der := createTestCRL(t, root, nil, nextUpdate)
+	cfg := cscaConfig()
+	cfg.ReferenceTime = &nextUpdate
+
+	status, err := VerifyCertificateRevocation(cfg, der, issuer, big.NewInt(42))
+	if err == nil || status != CRLStatusUnknown {
+		t.Fatalf("expected CRL to be expired at nextUpdate, got status=%q err=%v", status, err)
+	}
+}
