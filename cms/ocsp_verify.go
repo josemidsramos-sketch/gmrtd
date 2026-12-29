@@ -14,8 +14,8 @@ import (
 // certificate must be supplied by the caller; embedded certificates are not trusted
 // or selected automatically.
 func VerifyOCSPResponseSignature(config *CMSConfig, basic *BasicOCSPResponse, responder *Certificate) error {
-	if config == nil || config.Hasher == nil || basic == nil || responder == nil {
-		return fmt.Errorf("CMS config, BasicOCSPResponse and responder certificate are required")
+	if config == nil || config.Hasher == nil || config.Parser == nil || basic == nil || responder == nil {
+		return fmt.Errorf("CMS config with hasher and ASN.1 parser, BasicOCSPResponse and responder certificate are required")
 	}
 	if len(basic.TBSResponseData.Raw) == 0 || basic.Signature.BitLength == 0 {
 		return fmt.Errorf("OCSP signed response data and signature are required")
