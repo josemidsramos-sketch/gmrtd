@@ -201,7 +201,7 @@ func TestParseOCSPResponsePreservesImplicitByKey(t *testing.T) {
 }
 
 
-func makeDelegatedOCSPTestCert(t *testing.T, issuer cscaTestCert, includeOCSPSigningEKU bool, keyUsage x509.KeyUsage, notYetValid bool) cscaTestCert {
+func makeDelegatedOCSPTestCert(t *testing.T, issuer cscaTestCert, includeOCSPSigningEKU bool, keyUsage x509.KeyUsage, notYetValid, expired bool) cscaTestCert {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil { t.Fatal(err) }
@@ -222,6 +222,10 @@ func makeDelegatedOCSPTestCert(t *testing.T, issuer cscaTestCert, includeOCSPSig
 		template.NotBefore = cscaTestTime.Add(time.Hour)
 		template.NotAfter = cscaTestTime.Add(2 * time.Hour)
 	}
+	if expired {
+		template.NotBefore = cscaTestTime.Add(-3 * time.Hour)
+		template.NotAfter = cscaTestTime.Add(-time.Hour)
+	}
 	der, err := x509.CreateCertificate(rand.Reader, template, issuer.cert, &key.PublicKey, issuer.key)
 	if err != nil { t.Fatal(err) }
 	parsed, err := x509.ParseCertificate(der)
@@ -231,7 +235,7 @@ func makeDelegatedOCSPTestCert(t *testing.T, issuer cscaTestCert, includeOCSPSig
 
 func TestAuthorizeOCSPResponderAcceptsDirectlyDelegatedResponder(t *testing.T) {
 	issuerFixture := makeCscaTestCert(t, "ocsp-issuer", nil, cscaCAOptions(0))
-	delegated := makeDelegatedOCSPTestCert(t, issuerFixture, true, x509.KeyUsageDigitalSignature, false)
+	delegated := makeDelegatedOCSPTestCert(t, issuerFixture, true, x509.KeyUsageDigitalSignature, false, false)
 	issuer, err := ParseCertificates(issuerFixture.der)
 	if err != nil || len(issuer) != 1 { t.Fatalf("parse issuer certificate: %v", err) }
 	responder, err := ParseCertificates(delegated.der)
@@ -243,7 +247,7 @@ func TestAuthorizeOCSPResponderAcceptsDirectlyDelegatedResponder(t *testing.T) {
 
 func TestAuthorizeOCSPResponderRejectsDelegatedResponderWithoutOCSPSigningEKU(t *testing.T) {
 	issuerFixture := makeCscaTestCert(t, "ocsp-issuer-no-eku", nil, cscaCAOptions(0))
-	delegated := makeDelegatedOCSPTestCert(t, issuerFixture, false, x509.KeyUsageDigitalSignature, false)
+	delegated := makeDelegatedOCSPTestCert(t, issuerFixture, false, x509.KeyUsageDigitalSignature, false, false)
 	issuer, err := ParseCertificates(issuerFixture.der)
 	if err != nil || len(issuer) != 1 { t.Fatalf("parse issuer certificate: %v", err) }
 	responder, err := ParseCertificates(delegated.der)
@@ -256,7 +260,7 @@ func TestAuthorizeOCSPResponderRejectsDelegatedResponderWithoutOCSPSigningEKU(t 
 func TestAuthorizeOCSPResponderRejectsWrongIssuer(t *testing.T) {
 	issuerFixture := makeCscaTestCert(t, "ocsp-real-issuer", nil, cscaCAOptions(0))
 	wrongIssuerFixture := makeCscaTestCert(t, "ocsp-unrelated-issuer", nil, cscaCAOptions(0))
-	delegated := makeDelegatedOCSPTestCert(t, issuerFixture, true, x509.KeyUsageDigitalSignature, false)
+	delegated := makeDelegatedOCSPTestCert(t, issuerFixture, true, x509.KeyUsageDigitalSignature, false, false)
 	wrongIssuer, err := ParseCertificates(wrongIssuerFixture.der)
 	if err != nil || len(wrongIssuer) != 1 { t.Fatalf("parse unrelated issuer certificate: %v", err) }
 	responder, err := ParseCertificates(delegated.der)
@@ -269,7 +273,7 @@ func TestAuthorizeOCSPResponderRejectsWrongIssuer(t *testing.T) {
 
 func TestAuthorizeOCSPResponderRejectsDelegatedResponderWithoutDigitalSignatureUsage(t *testing.T) {
 	issuerFixture := makeCscaTestCert(t, "ocsp-issuer-no-ku", nil, cscaCAOptions(0))
-	delegated := makeDelegatedOCSPTestCert(t, issuerFixture, true, x509.KeyUsageKeyEncipherment, false)
+	delegated := makeDelegatedOCSPTestCert(t, issuerFixture, true, x509.KeyUsageKeyEncipherment, false, false)
 	issuer, err := ParseCertificates(issuerFixture.der)
 	if err != nil || len(issuer) != 1 { t.Fatalf("parse issuer certificate: %v", err) }
 	responder, err := ParseCertificates(delegated.der)
@@ -279,9 +283,25 @@ func TestAuthorizeOCSPResponderRejectsDelegatedResponderWithoutDigitalSignatureU
 	}
 }
 
+func TestAuthorizeOCSPResponderRejectsExpiredDelegatedResponder(t *testing.T) {
+	issuerFixture := makeCscaTestCert(t, "ocsp-issuer-expired-responder", nil, cscaCAOptions(0))
+	delegated := makeDelegatedOCSPTestCert(t, issuerFixture, true, x509.KeyUsageDigitalSignature, false, true)
+	issuer, err := ParseCertificates(issuerFixture.der)
+	if err != nil || len(issuer) != 1 {
+		t.Fatalf("parse issuer certificate: %v", err)
+	}
+	responder, err := ParseCertificates(delegated.der)
+	if err != nil || len(responder) != 1 {
+		t.Fatalf("parse delegated responder certificate: %v", err)
+	}
+	if err := AuthorizeOCSPResponder(cscaConfig(), &responder[0], &issuer[0], cscaTestTime); err == nil {
+		t.Fatal("expired delegated responder was accepted")
+	}
+}
+
 func TestAuthorizeOCSPResponderRejectsNotYetValidDelegatedResponder(t *testing.T) {
 	issuerFixture := makeCscaTestCert(t, "ocsp-issuer-future-responder", nil, cscaCAOptions(0))
-	delegated := makeDelegatedOCSPTestCert(t, issuerFixture, true, x509.KeyUsageDigitalSignature, true)
+	delegated := makeDelegatedOCSPTestCert(t, issuerFixture, true, x509.KeyUsageDigitalSignature, true, false)
 	issuer, err := ParseCertificates(issuerFixture.der)
 	if err != nil || len(issuer) != 1 { t.Fatalf("parse issuer certificate: %v", err) }
 	responder, err := ParseCertificates(delegated.der)
