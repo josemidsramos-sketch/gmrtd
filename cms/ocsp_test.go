@@ -152,6 +152,12 @@ func TestValidateOCSPFreshness(t *testing.T) {
 	if err := ValidateOCSPFreshness(produced, thisUpdate, &expired, ref); err == nil {
 		t.Fatal("expected expired response rejection")
 	}
+	// nextUpdate is the exclusive freshness boundary: at that exact instant,
+	// the response is no longer current and must not be accepted.
+	atBoundary := ref
+	if err := ValidateOCSPFreshness(produced, thisUpdate, &atBoundary, ref); err == nil {
+		t.Fatal("expected response to expire at the exact nextUpdate boundary")
+	}
 	futureProduced := ref.Add(time.Second)
 	if err := ValidateOCSPFreshness(futureProduced, thisUpdate, &nextUpdate, ref); err == nil {
 		t.Fatal("expected future producedAt rejection")
