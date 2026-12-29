@@ -161,3 +161,69 @@ func MatchOCSPCertID(config *CMSConfig, id OCSPCertID, certificate, issuer *Cert
 	}
 	return true, nil
 }
+
+// ParseOCSPSingleResponseStatus decodes the context-specific CertStatus choice.
+// A malformed or unsupported choice is an error and must be treated as unknown.
+func ParseOCSPSingleResponseStatus(status asn1.RawValue) (OCSPStatus, *time.Time, error) {
+	if status.Class != asn1.ClassContextSpecific {
+		return OCSPStatusUnknown, nil, fmt.Errorf("OCSP CertStatus is not context-specific")
+	}
+	switch status.Tag {
+	case 0: // good [0] IMPLICIT NULL
+		if status.IsCompound || len(status.Bytes) != 0 {
+			return OCSPStatusUnknown, nil, fmt.Errorf("malformed OCSP good status")
+		}
+		return OCSPStatusGood, nil, nil
+	case 2: // unknown [2] IMPLICIT NULL
+		if status.IsCompound || len(status.Bytes) != 0 {
+			return OCSPStatusUnknown, nil, fmt.Errorf("malformed OCSP unknown status")
+		}
+		return OCSPStatusUnknown, nil, nil
+	case 1: // revoked [1] IMPLICIT RevokedInfo
+		if !status.IsCompound || len(status.Bytes) == 0 {
+			return OCSPStatusUnknown, nil, fmt.Errorf("malformed OCSP revoked status")
+		}
+		var revoked struct {
+			RevocationTime time.Time
+			Reason *asn1.Enumerated `asn1:"explicit,optional,tag:0"`
+		}
+		rest, err := asn1.Unmarshal(status.Bytes, &revoked)
+		if err != nil || len(rest) != 0 || revoked.RevocationTime.IsZero() {
+			return OCSPStatusUnknown, nil, fmt.Errorf("decode OCSP RevokedInfo")
+		}
+		t := revoked.RevocationTime.UTC()
+		return OCSPStatusRevoked, &t, nil
+	default:
+		return OCSPStatusUnknown, nil, fmt.Errorf("unsupported OCSP CertStatus tag %d", status.Tag)
+	}
+}
+
+// ValidateOCSPFreshness applies a conservative time policy to one SingleResponse.
+// nextUpdate is required; responses without it remain unknown. The explicit
+// reference time is used instead of the machine clock.
+func ValidateOCSPFreshness(producedAt, thisUpdate time.Time, nextUpdate *time.Time, referenceTime time.Time) error {
+	if producedAt.IsZero() || thisUpdate.IsZero() || referenceTime.IsZero() {
+		return fmt.Errorf("OCSP producedAt, thisUpdate and reference time are required")
+	}
+	if nextUpdate == nil || nextUpdate.IsZero() {
+		return fmt.Errorf("OCSP nextUpdate is required by the conservative freshness policy")
+	}
+	ref := referenceTime.UTC()
+	if producedAt.After(ref) {
+		return fmt.Errorf("OCSP response was produced after reference time")
+	}
+	if thisUpdate.After(ref) {
+		return fmt.Errorf("OCSP SingleResponse is not yet valid")
+	}
+	if !thisUpdate.Before(nextUpdate.UTC()) {
+		return fmt.Errorf("OCSP thisUpdate must be before nextUpdate")
+	}
+	if ref.After(nextUpdate.UTC()) {
+		return fmt.Errorf("OCSP SingleResponse has expired")
+	}
+	if producedAt.Before(thisUpdate) {
+		return fmt.Errorf("OCSP producedAt precedes thisUpdate")
+	}
+	return nil
+}
+
