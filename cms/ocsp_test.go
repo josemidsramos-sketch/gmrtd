@@ -210,6 +210,31 @@ func TestEvaluateOCSPCertStatusRejectsMissingReferenceAndDuplicate(t *testing.T)
 	}
 }
 
+func TestParseOCSPRevokedInfoPreservesReason(t *testing.T) {
+	revocationTime := cscaTestTime.Add(-time.Hour)
+	reason := asn1.Enumerated(1) // keyCompromise
+	revokedDER, err := asn1.Marshal(struct {
+		RevocationTime time.Time
+		Reason *asn1.Enumerated `asn1:"explicit,optional,tag:0"`
+	}{RevocationTime: revocationTime, Reason: &reason})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sequence asn1.RawValue
+	if rest, err := asn1.Unmarshal(revokedDER, &sequence); err != nil || len(rest) != 0 {
+		t.Fatalf("parse RevokedInfo fixture: %v", err)
+	}
+	parsed, err := ParseOCSPRevokedInfo(asn1.RawValue{
+		Class: asn1.ClassContextSpecific, Tag: 1, IsCompound: true, Bytes: sequence.Bytes,
+	})
+	if err != nil {
+		t.Fatalf("parse revoked info: %v", err)
+	}
+	if !parsed.RevocationTime.Equal(revocationTime) || parsed.Reason == nil || *parsed.Reason != reason {
+		t.Fatalf("revocation details not preserved: time=%v reason=%v", parsed.RevocationTime, parsed.Reason)
+	}
+}
+
 func TestParseOCSPSingleResponseRevokedStatus(t *testing.T) {
 	revocationTime := cscaTestTime.Add(-time.Hour)
 	revokedDER, err := asn1.Marshal(struct {
