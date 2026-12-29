@@ -140,6 +140,9 @@ func MatchOCSPCertID(config *CMSConfig, id OCSPCertID, certificate, issuer *Cert
 	if len(id.HashAlgorithm.Algorithm) == 0 {
 		return false, fmt.Errorf("OCSP CertID hash algorithm is missing")
 	}
+	if !nullOrAbsent(id.HashAlgorithm.Parameters) {
+		return false, fmt.Errorf("OCSP CertID hash algorithm has unsupported parameters")
+	}
 	nameHash, err := config.Hasher.CryptoHashByOid(id.HashAlgorithm.Algorithm, issuer.TbsCertificate.Subject.FullBytes)
 	if err != nil {
 		return false, fmt.Errorf("hash issuer subject name: %w", err)
