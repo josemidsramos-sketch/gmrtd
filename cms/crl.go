@@ -83,10 +83,17 @@ func VerifyCertificateRevocation(config *CMSConfig, crlDER []byte, issuer *Certi
 	ku, err := issuer.TbsCertificate.Extensions.KeyUsage()
 	if err != nil { return CRLStatusUnknown, fmt.Errorf("parse issuer keyUsage: %w", err) }
 	if ku == nil || !ku.HasBit(KeyUsageCRLSign) { return CRLStatusUnknown, fmt.Errorf("issuer certificate lacks cRLSign") }
+	if crl.TBSCertList.Version < 0 || crl.TBSCertList.Version > 1 {
+		return CRLStatusUnknown, fmt.Errorf("unsupported CRL version: %d", crl.TBSCertList.Version)
+	}
+	if len(crl.TBSCertList.Extensions) > 0 && crl.TBSCertList.Version != 1 {
+		return CRLStatusUnknown, fmt.Errorf("CRL extensions require v2 CRL")
+	}
 	if crl.TBSCertList.NextUpdate == nil { return CRLStatusUnknown, fmt.Errorf("CRL nextUpdate is required") }
 	ref := config.ReferenceTime.UTC()
 	if ref.Before(crl.TBSCertList.ThisUpdate) { return CRLStatusUnknown, fmt.Errorf("CRL is not yet valid") }
 	if ref.After(*crl.TBSCertList.NextUpdate) { return CRLStatusUnknown, fmt.Errorf("CRL has expired") }
+	if err := validateUniqueExtensions(crl.TBSCertList.Extensions, "CRL"); err != nil { return CRLStatusUnknown, err }
 	if err := validateCRLExtensions(crl.TBSCertList.Extensions); err != nil { return CRLStatusUnknown, err }
 	aki, err := crl.TBSCertList.Extensions.AuthorityKeyIdentifier()
 	if err != nil { return CRLStatusUnknown, fmt.Errorf("parse CRL AKI: %w", err) }
@@ -99,6 +106,10 @@ func VerifyCertificateRevocation(config *CMSConfig, crlDER []byte, issuer *Certi
 	if ski == nil || !bytes.Equal(aki.KeyIdentifier, *ski) { return CRLStatusUnknown, fmt.Errorf("CRL AKI does not match issuer SKI") }
 	for i, entry := range crl.TBSCertList.RevokedCertificates {
 		if entry.SerialNumber == nil || entry.SerialNumber.Sign() < 0 { return CRLStatusUnknown, fmt.Errorf("CRL entry %d has invalid serial", i) }
+		if len(entry.Extensions) > 0 && crl.TBSCertList.Version != 1 {
+			return CRLStatusUnknown, fmt.Errorf("CRL entry %d extensions require v2 CRL", i)
+		}
+		if err := validateUniqueExtensions(entry.Extensions, fmt.Sprintf("CRL entry %d", i)); err != nil { return CRLStatusUnknown, err }
 		for _, ext := range entry.Extensions {
 			if ext.ObjectId.Equal(oidCertificateIssuer) { return CRLStatusUnknown, fmt.Errorf("indirect CRL entries are unsupported") }
 			if bool(ext.Critical) { return CRLStatusUnknown, fmt.Errorf("unknown critical CRL entry extension: %s", ext.ObjectId) }
@@ -115,6 +126,18 @@ func VerifyCertificateRevocation(config *CMSConfig, crlDER []byte, issuer *Certi
 		if entry.SerialNumber.Cmp(serial) == 0 { return CRLStatusRevoked, nil }
 	}
 	return CRLStatusGood, nil
+}
+
+func validateUniqueExtensions(exts Extensions, scope string) error {
+	seen := make(map[string]struct{}, len(exts))
+	for _, ext := range exts {
+		key := ext.ObjectId.String()
+		if _, exists := seen[key]; exists {
+			return fmt.Errorf("duplicate %s extension: %s", scope, key)
+		}
+		seen[key] = struct{}{}
+	}
+	return nil
 }
 
 func validateCRLExtensions(exts Extensions) error {
