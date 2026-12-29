@@ -192,8 +192,11 @@ func VerifyAndEvaluateOCSPResponse(config *CMSConfig, basic *BasicOCSPResponse, 
 	// would allow those fields to diverge from the signed DER after parsing.
 	var signedData OCSPResponseData
 	rest, err := asn1.Unmarshal(basic.TBSResponseData.Raw, &signedData)
-	if err != nil || len(rest) != 0 || len(signedData.Raw) == 0 {
+	if err != nil {
 		return OCSPStatusUnknown, fmt.Errorf("re-parse signed OCSP ResponseData: %w", err)
+	}
+	if len(rest) != 0 || len(signedData.Raw) == 0 {
+		return OCSPStatusUnknown, fmt.Errorf("signed OCSP ResponseData contains trailing data or is empty")
 	}
 	authenticated := *basic
 	authenticated.TBSResponseData = signedData
