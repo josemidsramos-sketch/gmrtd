@@ -19,29 +19,21 @@ The implementation should stay inside package `cms` and reuse:
 
 Do not replace these with Go standard-library X.509 signature/path validation as a shortcut. That could reject algorithms supported by Gmrtd or create inconsistent trust behavior.
 
-## Proposed public API
+## Current implemented API surface
 
-Add a separate API, rather than changing the existing CRL function:
+The current branch implements the following lower-level functions in package `cms`:
 
-```go
-type OCSPStatus string
+- `ParseOCSPResponse(responseDER []byte)`: parses the outer response and BasicOCSPResponse, rejects trailing data and unsupported response types.
+- `MatchOCSPCertID(config, id, certificate, issuer)`: checks serial, issuer-name hash, and issuer-key hash.
+- `ParseOCSPSingleResponseStatus(status)`: decodes good, revoked, and unknown status choices.
+- `ValidateOCSPFreshness(producedAt, thisUpdate, nextUpdate, referenceTime)`: applies the current conservative policy requiring nextUpdate.
+- `EvaluateOCSPCertStatus(config, basic, certificate, issuer, referenceTime)`: selects exactly one matching SingleResponse and evaluates its status; this function alone does not authenticate the response.
+- `MatchOCSPResponderID(config, responderID, responder)`: matches byName or byKey.
+- `AuthorizeOCSPResponder(config, responder, issuer, referenceTime)`: authorizes the issuer itself or a directly delegated responder.
+- `VerifyOCSPResponseSignature(config, basic, responder)`: verifies the signature over the exact ResponseData DER.
+- `VerifyAndEvaluateOCSPResponse(config, basic, certificate, issuer, responder, referenceTime)`: combines responder authorization, signature verification, and status evaluation.
 
-const (
-    OCSPStatusGood OCSPStatus = "good"
-    OCSPStatusRevoked OCSPStatus = "revoked"
-    OCSPStatusUnknown OCSPStatus = "unknown"
-)
-
-func VerifyCertificateOCSP(
-    config *CMSConfig,
-    responseDER []byte,
-    certificate *Certificate,
-    issuer *Certificate,
-    responderCerts CertPool,
-) (OCSPStatus, error)
-```
-
-The caller must supply the target certificate, its independently trusted issuer, and any responder certificates needed to build the authorized responder path. The verifier must not fetch network resources or discover trust anchors implicitly.
+There is not yet a single convenience function named `VerifyCertificateOCSP`. The caller must parse the response, supply the independently trusted issuer and responder certificate, and use the authenticated combined entry point. No network fetch or automatic trust-anchor discovery is performed.
 
 ## Required validation sequence
 
