@@ -154,3 +154,42 @@ func TestVerifyCertificateRevocationRejectsFutureRevocationTime(t *testing.T) {
 		t.Fatalf("expected future revocation time rejection, got status=%q err=%v", status, err)
 	}
 }
+
+func TestVerifyCertificateRevocationRejectsNonCAIssuer(t *testing.T) {
+	issuerCert := makeCscaTestCert(t, "crl-non-ca-issuer", nil, cscaTestOptions{
+		isCA: false,
+		keyUsage: x509.KeyUsageCRLSign,
+	})
+	issuer := parsedTestIssuer(t, issuerCert)
+	der := createTestCRL(t, issuerCert, nil, cscaTestTime.Add(time.Hour))
+	status, err := VerifyCertificateRevocation(cscaConfig(), der, issuer, big.NewInt(42))
+	if err == nil || status != CRLStatusUnknown {
+		t.Fatalf("expected non-CA issuer rejection, got status=%q err=%v", status, err)
+	}
+}
+
+func TestVerifyCertificateRevocationRejectsExpiredIssuer(t *testing.T) {
+	issuerCert := makeCscaTestCert(t, "crl-expired-issuer", nil, cscaTestOptions{
+		isCA: true,
+		keyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		maxPathLen: 0,
+		maxPathLenZero: true,
+		expired: true,
+	})
+	issuer := parsedTestIssuer(t, issuerCert)
+	der := createTestCRL(t, issuerCert, nil, cscaTestTime.Add(time.Hour))
+	status, err := VerifyCertificateRevocation(cscaConfig(), der, issuer, big.NewInt(42))
+	if err == nil || status != CRLStatusUnknown {
+		t.Fatalf("expected expired issuer rejection, got status=%q err=%v", status, err)
+	}
+}
+
+func TestVerifyCertificateRevocationRejectsNonPositiveSerial(t *testing.T) {
+	root := makeCscaTestCert(t, "crl-invalid-query-serial", nil, cscaCAOptions(1))
+	issuer := parsedTestIssuer(t, root)
+	der := createTestCRL(t, root, nil, cscaTestTime.Add(time.Hour))
+	status, err := VerifyCertificateRevocation(cscaConfig(), der, issuer, big.NewInt(0))
+	if err == nil || status != CRLStatusUnknown {
+		t.Fatalf("expected non-positive serial rejection, got status=%q err=%v", status, err)
+	}
+}
