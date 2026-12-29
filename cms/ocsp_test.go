@@ -246,6 +246,25 @@ func TestParseOCSPRevokedInfoRejectsMalformedChoice(t *testing.T) {
 	}
 }
 
+func TestParseOCSPRevokedInfoRejectsInvalidReason(t *testing.T) {
+	for _, invalid := range []int{7, 11, -1} {
+		reason := asn1.Enumerated(invalid)
+		der, err := asn1.Marshal(struct {
+			RevocationTime time.Time
+			Reason *asn1.Enumerated `asn1:"explicit,optional,tag:0"`
+		}{RevocationTime: cscaTestTime, Reason: &reason})
+		if err != nil { t.Fatal(err) }
+		var sequence asn1.RawValue
+		if rest, err := asn1.Unmarshal(der, &sequence); err != nil || len(rest) != 0 {
+			t.Fatalf("parse RevokedInfo fixture: %v", err)
+		}
+		status := asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 1, IsCompound: true, Bytes: sequence.Bytes}
+		if _, err := ParseOCSPRevokedInfo(status); err == nil {
+			t.Errorf("invalid CRLReason %d was accepted", invalid)
+		}
+	}
+}
+
 func TestParseOCSPRevokedInfoPreservesReason(t *testing.T) {
 	revocationTime := cscaTestTime.Add(-time.Hour)
 	reason := asn1.Enumerated(1) // keyCompromise
