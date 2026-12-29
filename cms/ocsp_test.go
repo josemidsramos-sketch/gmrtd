@@ -210,3 +210,28 @@ func TestEvaluateOCSPCertStatusRejectsMissingReferenceAndDuplicate(t *testing.T)
 	}
 }
 
+func TestParseOCSPSingleResponseRevokedStatus(t *testing.T) {
+	revocationTime := cscaTestTime.Add(-time.Hour)
+	revokedDER, err := asn1.Marshal(struct {
+		RevocationTime time.Time
+	}{RevocationTime: revocationTime})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sequence asn1.RawValue
+	if rest, err := asn1.Unmarshal(revokedDER, &sequence); err != nil || len(rest) != 0 {
+		t.Fatalf("parse RevokedInfo fixture: %v", err)
+	}
+	status, gotTime, err := ParseOCSPSingleResponseStatus(asn1.RawValue{
+		Class: asn1.ClassContextSpecific,
+		Tag: 1,
+		IsCompound: true,
+		Bytes: sequence.Bytes,
+	})
+	if err != nil {
+		t.Fatalf("parse revoked status: %v", err)
+	}
+	if status != OCSPStatusRevoked || gotTime == nil || !gotTime.Equal(revocationTime) {
+		t.Fatalf("unexpected revoked result: status=%q time=%v", status, gotTime)
+	}
+}
