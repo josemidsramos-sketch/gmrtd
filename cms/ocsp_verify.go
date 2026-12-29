@@ -204,6 +204,9 @@ func VerifyAndEvaluateOCSPResponse(config *CMSConfig, basic *BasicOCSPResponse, 
 	if err := AuthorizeOCSPResponder(config, responder, issuer, referenceTime); err != nil {
 		return OCSPStatusUnknown, err
 	}
+	if !bytes.Equal(responder.Raw, issuer.Raw) {
+		return OCSPStatusUnknown, fmt.Errorf("delegated OCSP responder requires VerifyAndEvaluateOCSPResponseWithCRL")
+	}
 	if err := VerifyOCSPResponseSignature(config, &authenticated, responder); err != nil {
 		return OCSPStatusUnknown, err
 	}
