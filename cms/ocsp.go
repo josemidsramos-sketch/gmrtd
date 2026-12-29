@@ -152,6 +152,9 @@ func MatchOCSPCertID(config *CMSConfig, id OCSPCertID, certificate, issuer *Cert
 	if err != nil || len(rest) != 0 {
 		return false, fmt.Errorf("parse issuer SubjectPublicKeyInfo")
 	}
+	if spki.SubjectPublicKey.BitLength != len(spki.SubjectPublicKey.Bytes)*8 {
+		return false, fmt.Errorf("issuer subjectPublicKey is not octet-aligned")
+	}
 	keyHash, err := config.Hasher.CryptoHashByOid(id.HashAlgorithm.Algorithm, spki.SubjectPublicKey.Bytes)
 	if err != nil {
 		return false, fmt.Errorf("hash issuer public key: %w", err)
