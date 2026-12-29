@@ -111,6 +111,14 @@ func TestMatchOCSPCertID(t *testing.T) {
 	id := OCSPCertID{HashAlgorithm: AlgorithmIdentifier{Algorithm: alg}, IssuerNameHash: nameHash, IssuerKeyHash: keyHash, SerialNumber: target[0].TbsCertificate.SerialNumber}
 	ok, err := MatchOCSPCertID(cscaConfig(), id, &target[0], issuer)
 	if err != nil || !ok { t.Fatalf("expected matching CertID, got ok=%v err=%v", ok, err) }
+	id.HashAlgorithm.Parameters = asn1.RawValue{
+		Class: asn1.ClassUniversal, Tag: asn1.TagInteger,
+		Bytes: []byte{1}, FullBytes: []byte{0x02, 0x01, 0x01},
+	}
+	if _, err := MatchOCSPCertID(cscaConfig(), id, &target[0], issuer); err == nil {
+		t.Fatal("OCSP CertID hash algorithm with unsupported parameters was accepted")
+	}
+	id.HashAlgorithm.Parameters = asn1.RawValue{}
 	id.IssuerKeyHash = bytes.Repeat([]byte{0}, len(keyHash))
 	ok, err = MatchOCSPCertID(cscaConfig(), id, &target[0], issuer)
 	if err != nil || ok { t.Fatalf("expected issuer key mismatch, got ok=%v err=%v", ok, err) }
