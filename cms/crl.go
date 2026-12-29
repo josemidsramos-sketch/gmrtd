@@ -90,6 +90,9 @@ func VerifyCertificateRevocation(config *CMSConfig, crlDER []byte, issuer *Certi
 		return CRLStatusUnknown, fmt.Errorf("CRL extensions require v2 CRL")
 	}
 	if crl.TBSCertList.NextUpdate == nil { return CRLStatusUnknown, fmt.Errorf("CRL nextUpdate is required") }
+	if !crl.TBSCertList.ThisUpdate.Before(*crl.TBSCertList.NextUpdate) {
+		return CRLStatusUnknown, fmt.Errorf("CRL thisUpdate must be before nextUpdate")
+	}
 	ref := config.ReferenceTime.UTC()
 	if ref.Before(crl.TBSCertList.ThisUpdate) { return CRLStatusUnknown, fmt.Errorf("CRL is not yet valid") }
 	if ref.After(*crl.TBSCertList.NextUpdate) { return CRLStatusUnknown, fmt.Errorf("CRL has expired") }
@@ -104,8 +107,17 @@ func VerifyCertificateRevocation(config *CMSConfig, crlDER []byte, issuer *Certi
 	ski, err := issuer.TbsCertificate.Extensions.SubjectKeyIdentifier()
 	if err != nil { return CRLStatusUnknown, fmt.Errorf("parse issuer SKI: %w", err) }
 	if ski == nil || !bytes.Equal(aki.KeyIdentifier, *ski) { return CRLStatusUnknown, fmt.Errorf("CRL AKI does not match issuer SKI") }
+	seenSerials := make(map[string]struct{}, len(crl.TBSCertList.RevokedCertificates))
 	for i, entry := range crl.TBSCertList.RevokedCertificates {
-		if entry.SerialNumber == nil || entry.SerialNumber.Sign() < 0 { return CRLStatusUnknown, fmt.Errorf("CRL entry %d has invalid serial", i) }
+		if entry.SerialNumber == nil || entry.SerialNumber.Sign() <= 0 { return CRLStatusUnknown, fmt.Errorf("CRL entry %d has invalid serial", i) }
+		serialKey := entry.SerialNumber.String()
+		if _, exists := seenSerials[serialKey]; exists {
+			return CRLStatusUnknown, fmt.Errorf("CRL contains duplicate revoked serial: %s", serialKey)
+		}
+		seenSerials[serialKey] = struct{}{}
+		if entry.RevocationTime.After(ref) {
+			return CRLStatusUnknown, fmt.Errorf("CRL entry %d has a future revocation time", i)
+		}
 		if len(entry.Extensions) > 0 && crl.TBSCertList.Version != 1 {
 			return CRLStatusUnknown, fmt.Errorf("CRL entry %d extensions require v2 CRL", i)
 		}
