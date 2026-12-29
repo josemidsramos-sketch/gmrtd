@@ -477,3 +477,80 @@ func TestVerifyAndEvaluateOCSPResponseRejectsTamperedSignedResponseData(t *testi
 		t.Fatalf("tampered signed ResponseData was not rejected: status=%q err=%v", status, err)
 	}
 }
+
+// resignAuthenticatedOCSPFixture replaces the target CertStatus and signs the
+// resulting DER again with the fixture issuer, keeping the end-to-end response
+// cryptographically authenticated.
+func resignAuthenticatedOCSPFixture(t *testing.T, basic *BasicOCSPResponse, issuerFixture cscaTestCert, status asn1.RawValue) {
+	t.Helper()
+	data := basic.TBSResponseData
+	data.Raw = nil
+	if len(data.Responses) != 1 {
+		t.Fatalf("expected one SingleResponse, got %d", len(data.Responses))
+	}
+	data.Responses[0].CertStatus = status
+	dataDER, err := asn1.Marshal(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(dataDER)
+	signature, err := ecdsa.SignASN1(rand.Reader, issuerFixture.key, digest[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed OCSPResponseData
+	if rest, err := asn1.Unmarshal(dataDER, &parsed); err != nil || len(rest) != 0 {
+		t.Fatalf("parse re-signed ResponseData: %v", err)
+	}
+	basic.TBSResponseData = parsed
+	basic.Signature = asn1.BitString{Bytes: signature, BitLength: len(signature) * 8}
+}
+
+func TestVerifyAndEvaluateOCSPResponseAcceptsAuthenticatedRevokedStatus(t *testing.T) {
+	issuerFixture := makeCscaTestCert(t, "ocsp-integrated-revoked-issuer", nil, cscaCAOptions(0))
+	targetFixture := makeCscaTestCert(t, "ocsp-integrated-revoked-target", &issuerFixture, cscaTestOptions{
+		isCA: false,
+		keyUsage: x509.KeyUsageDigitalSignature,
+	})
+	basic, issuer, target := makeAuthenticatedOCSPFixture(t, issuerFixture, targetFixture)
+	revocationDER, err := asn1.Marshal(struct {
+		RevocationTime time.Time
+	}{RevocationTime: cscaTestTime.Add(-time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var revokedInfo asn1.RawValue
+	if rest, err := asn1.Unmarshal(revocationDER, &revokedInfo); err != nil || len(rest) != 0 {
+		t.Fatalf("parse revoked fixture: %v", err)
+	}
+	resignedStatus := asn1.RawValue{
+		Class: asn1.ClassContextSpecific,
+		Tag: 1,
+		IsCompound: true,
+		Bytes: revokedInfo.Bytes,
+	}
+	resignAuthenticatedOCSPFixture(t, basic, issuerFixture, resignedStatus)
+
+	status, err := VerifyAndEvaluateOCSPResponse(cscaConfig(), basic, &target[0], &issuer[0], &issuer[0], cscaTestTime)
+	if err != nil || status != OCSPStatusRevoked {
+		t.Fatalf("expected authenticated revoked status, got status=%q err=%v", status, err)
+	}
+}
+
+func TestVerifyAndEvaluateOCSPResponseReturnsAuthenticatedUnknownStatus(t *testing.T) {
+	issuerFixture := makeCscaTestCert(t, "ocsp-integrated-unknown-issuer", nil, cscaCAOptions(0))
+	targetFixture := makeCscaTestCert(t, "ocsp-integrated-unknown-target", &issuerFixture, cscaTestOptions{
+		isCA: false,
+		keyUsage: x509.KeyUsageDigitalSignature,
+	})
+	basic, issuer, target := makeAuthenticatedOCSPFixture(t, issuerFixture, targetFixture)
+	resignAuthenticatedOCSPFixture(t, basic, issuerFixture, asn1.RawValue{
+		Class: asn1.ClassContextSpecific,
+		Tag: 2,
+	})
+
+	status, err := VerifyAndEvaluateOCSPResponse(cscaConfig(), basic, &target[0], &issuer[0], &issuer[0], cscaTestTime)
+	if err != nil || status != OCSPStatusUnknown {
+		t.Fatalf("expected authenticated unknown status, got status=%q err=%v", status, err)
+	}
+}
