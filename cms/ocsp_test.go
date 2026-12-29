@@ -235,3 +235,18 @@ func TestParseOCSPSingleResponseRevokedStatus(t *testing.T) {
 		t.Fatalf("unexpected revoked result: status=%q time=%v", status, gotTime)
 	}
 }
+
+func TestValidateOCSPExtensions(t *testing.T) {
+	critical := Extensions{{ObjectId: asn1.ObjectIdentifier{1, 2, 3, 4}, Critical: true}}
+	if err := validateOCSPExtensions(critical, "test"); err == nil {
+		t.Fatal("expected unsupported critical extension rejection")
+	}
+	duplicate := Extensions{{ObjectId: asn1.ObjectIdentifier{1, 2, 3, 4}}, {ObjectId: asn1.ObjectIdentifier{1, 2, 3, 4}}}
+	if err := validateOCSPExtensions(duplicate, "test"); err == nil {
+		t.Fatal("expected duplicate extension rejection")
+	}
+	nonCritical := Extensions{{ObjectId: asn1.ObjectIdentifier{1, 2, 3, 5}}}
+	if err := validateOCSPExtensions(nonCritical, "test"); err != nil {
+		t.Fatalf("non-critical extension should remain acceptable: %v", err)
+	}
+}
