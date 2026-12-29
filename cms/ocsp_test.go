@@ -115,3 +115,46 @@ func TestMatchOCSPCertID(t *testing.T) {
 	ok, err = MatchOCSPCertID(cscaConfig(), id, &target[0], issuer)
 	if err != nil || ok { t.Fatalf("expected issuer key mismatch, got ok=%v err=%v", ok, err) }
 }
+
+func TestParseOCSPSingleResponseStatus(t *testing.T) {
+	good := asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0}
+	status, revokedAt, err := ParseOCSPSingleResponseStatus(good)
+	if err != nil || status != OCSPStatusGood || revokedAt != nil {
+		t.Fatalf("good status: status=%q revokedAt=%v err=%v", status, revokedAt, err)
+	}
+	unknown := asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 2}
+	status, revokedAt, err = ParseOCSPSingleResponseStatus(unknown)
+	if err != nil || status != OCSPStatusUnknown || revokedAt != nil {
+		t.Fatalf("unknown status: status=%q revokedAt=%v err=%v", status, revokedAt, err)
+	}
+	malformed := asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0, IsCompound: true, Bytes: []byte{1}}
+	if _, _, err := ParseOCSPSingleResponseStatus(malformed); err == nil {
+		t.Fatal("expected malformed good status rejection")
+	}
+	unsupported := asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 3}
+	if _, _, err := ParseOCSPSingleResponseStatus(unsupported); err == nil {
+		t.Fatal("expected unsupported status rejection")
+	}
+}
+
+func TestValidateOCSPFreshness(t *testing.T) {
+	ref := cscaTestTime
+	produced := ref.Add(-time.Minute)
+	thisUpdate := ref.Add(-2 * time.Minute)
+	nextUpdate := ref.Add(time.Minute)
+	if err := ValidateOCSPFreshness(produced, thisUpdate, &nextUpdate, ref); err != nil {
+		t.Fatalf("expected fresh response: %v", err)
+	}
+	if err := ValidateOCSPFreshness(produced, thisUpdate, nil, ref); err == nil {
+		t.Fatal("expected missing nextUpdate rejection")
+	}
+	expired := ref.Add(-time.Second)
+	if err := ValidateOCSPFreshness(produced, thisUpdate, &expired, ref); err == nil {
+		t.Fatal("expected expired response rejection")
+	}
+	futureProduced := ref.Add(time.Second)
+	if err := ValidateOCSPFreshness(futureProduced, thisUpdate, &nextUpdate, ref); err == nil {
+		t.Fatal("expected future producedAt rejection")
+	}
+}
+
