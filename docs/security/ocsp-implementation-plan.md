@@ -26,6 +26,7 @@ The current branch implements the following lower-level functions in package `cm
 - `ParseOCSPResponse(responseDER []byte)`: parses the outer response and BasicOCSPResponse, rejects trailing data and unsupported response types.
 - `MatchOCSPCertID(config, id, certificate, issuer)`: checks serial, issuer-name hash, and issuer-key hash.
 - `ParseOCSPSingleResponseStatus(status)`: decodes good, revoked, and unknown status choices.
+- `ParseOCSPRevokedInfo(status)`: preserves the revocation timestamp and optional RFC 6960 reason code; the compatibility status parser continues to return the timestamp.
 - `ValidateOCSPFreshness(producedAt, thisUpdate, nextUpdate, referenceTime)`: applies the current conservative policy requiring nextUpdate.
 - `EvaluateOCSPCertStatus(config, basic, certificate, issuer, referenceTime)`: selects exactly one matching SingleResponse and evaluates its status; this function alone does not authenticate the response.
 - `MatchOCSPResponderID(config, responderID, responder)`: matches byName or byKey.
