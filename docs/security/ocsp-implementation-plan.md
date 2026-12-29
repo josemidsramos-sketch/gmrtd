@@ -68,7 +68,7 @@ Validate CHOICE tags and reject unsupported critical extensions. Do not treat an
 
 - No network access inside the cryptographic core.
 - No automatic promotion of response-embedded certificates to trust anchors.
-- Reject unsupported hash/signature algorithms, malformed DER, duplicate extensions, duplicate matching SingleResponses, and all critical OCSP response/single-response extensions until explicit support and semantics are implemented. Non-octet-aligned issuer/responder public-key BIT STRING values are rejected.
+- Reject unsupported hash/signature algorithms and non-NULL/non-absent CertID hash AlgorithmIdentifier parameters, malformed DER, duplicate extensions, duplicate matching SingleResponses, and all critical OCSP response/single-response extensions until explicit support and semantics are implemented. Non-octet-aligned issuer/responder public-key BIT STRING values are rejected.
 - Enforce a bounded response size. Embedded-certificate count is not currently parsed or bounded because embedded-certificate extraction and selection are not implemented.
 - Do not accept a delegated responder solely because its subject name matches the ResponderID; verify its certificate and authorization.
 - Do not confuse OCSP response signature validity with trust in the responder.
