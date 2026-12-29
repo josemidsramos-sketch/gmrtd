@@ -310,3 +310,18 @@ func TestAuthorizeOCSPResponderRejectsNotYetValidDelegatedResponder(t *testing.T
 		t.Fatal("not-yet-valid delegated responder was accepted")
 	}
 }
+
+
+func TestVerifyOCSPResponseSignatureRequiresASN1Parser(t *testing.T) {
+	responder := makeCscaTestCert(t, "ocsp-missing-parser", nil, cscaCAOptions(0))
+	parsed, err := ParseCertificates(responder.der)
+	if err != nil || len(parsed) != 1 {
+		t.Fatalf("parse responder certificate: %v", err)
+	}
+	basic := makeSignedTestBasicOCSP(t, responder)
+	config := cscaConfig()
+	config.Parser = nil
+	if err := VerifyOCSPResponseSignature(config, basic, &parsed[0]); err == nil {
+		t.Fatal("OCSP signature verification accepted a config without an ASN.1 parser")
+	}
+}
