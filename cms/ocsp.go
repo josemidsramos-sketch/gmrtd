@@ -165,7 +165,7 @@ func MatchOCSPCertID(config *CMSConfig, id OCSPCertID, certificate, issuer *Cert
 // OCSPRevokedInfo preserves the revocation time and optional RFC 6960 reason.
 type OCSPRevokedInfo struct {
 	RevocationTime time.Time
-	Reason         *asn1.Enumerated
+	Reason         *asn1.Enumerated `asn1:"explicit,optional,tag:0"`
 }
 
 // ParseOCSPRevokedInfo decodes the revoked [1] IMPLICIT RevokedInfo choice.
