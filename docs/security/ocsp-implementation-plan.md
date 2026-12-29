@@ -87,7 +87,7 @@ Use synthetic certificates and OCSP responses only; no personal passport data is
 - Untrusted, expired, not-yet-valid, or revoked responder certificate (explicit expired and not-yet-valid rejection tests are now present; responder-certificate revocation checking, `id-pkix-ocsp-nocheck` policy, and related tests remain unimplemented).
 - Tampered response signature, tampered signed ResponseData DER, and wrong signer (authenticated-entry-point tampering regression test added).
 - Wrong issuer name hash, wrong issuer key hash, wrong serial, unsupported CertID hash.
-- Stale response, future thisUpdate, future producedAt, valid pre-produced response (`producedAt` before `thisUpdate`), and missing nextUpdate.
+- Stale response, future thisUpdate, future producedAt, valid pre-produced response (`producedAt` before `thisUpdate`), and missing nextUpdate. CRL validity also treats `nextUpdate` as an exclusive boundary; a regression test rejects a CRL at the exact `nextUpdate` instant.
 - Duplicate matching SingleResponses and conflicting statuses.
 - Unknown critical extensions and malformed/trailing DER.
 - End-to-end authenticated `unknown` status (test added; execution remains pending).
