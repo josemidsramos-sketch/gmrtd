@@ -53,11 +53,14 @@ func MatchOCSPResponderID(config *CMSConfig, responderID asn1.RawValue, responde
 	if config == nil || config.Hasher == nil || responder == nil {
 		return false, fmt.Errorf("CMS config and responder certificate are required")
 	}
-	if responderID.Class != asn1.ClassContextSpecific || responderID.IsCompound == false {
-		return false, fmt.Errorf("invalid OCSP ResponderID encoding")
+	if responderID.Class != asn1.ClassContextSpecific {
+		return false, fmt.Errorf("invalid OCSP ResponderID class")
 	}
 	switch responderID.Tag {
 	case 1: // byName [1] Name
+		if !responderID.IsCompound {
+			return false, fmt.Errorf("OCSP responder byName must be constructed")
+		}
 		name, err := ParseRDNSequence(responderID.Bytes)
 		if err != nil {
 			return false, fmt.Errorf("parse OCSP responder name: %w", err)
@@ -70,6 +73,9 @@ func MatchOCSPResponderID(config *CMSConfig, responderID asn1.RawValue, responde
 	case 2: // byKey [2] KeyHash; the OCTET STRING tag is implicit.
 		// RawValue.Bytes therefore contains the hash octets directly, not a
 		// nested universal OCTET STRING encoding.
+		if responderID.IsCompound {
+			return false, fmt.Errorf("OCSP responder byKey must be primitive")
+		}
 		keyHash := responderID.Bytes
 		if len(keyHash) != 20 {
 			return false, fmt.Errorf("OCSP responder key hash must be 20-byte SHA-1")
