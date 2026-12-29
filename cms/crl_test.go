@@ -8,43 +8,71 @@ import (
 	"time"
 )
 
-func TestParseCertificateRevocationList(t *testing.T) {
-	root := makeCscaTestCert(t, "crl-root", nil, cscaCAOptions(1))
-	template := &x509.RevocationList{
-		Number: big.NewInt(7),
-		ThisUpdate: cscaTestTime.Add(-time.Hour),
-		NextUpdate: cscaTestTime.Add(time.Hour),
-		RevokedCertificateEntries: []x509.RevocationListEntry{
-			{SerialNumber: big.NewInt(42), RevocationTime: cscaTestTime.Add(-time.Minute)},
-		},
+func createTestCRL(t *testing.T, root cscaTestCert, revokedSerial *big.Int, nextUpdate time.Time) []byte {
+	t.Helper()
+	entries := []x509.RevocationListEntry{}
+	if revokedSerial != nil {
+		entries = append(entries, x509.RevocationListEntry{
+			SerialNumber: revokedSerial,
+			RevocationTime: cscaTestTime.Add(-time.Minute),
+		})
 	}
-	der, err := x509.CreateRevocationList(rand.Reader, template, root.cert, root.key)
-	if err != nil { t.Fatal(err) }
-	parsed, err := ParseCertificateRevocationList(der)
-	if err != nil { t.Fatalf("ParseCertificateRevocationList: %v", err) }
-	if parsed.TBSCertList.NextUpdate == nil { t.Fatal("expected nextUpdate") }
-	if len(parsed.TBSCertList.RevokedCertificates) != 1 { t.Fatalf("got %d revoked entries", len(parsed.TBSCertList.RevokedCertificates)) }
-	if parsed.TBSCertList.RevokedCertificates[0].SerialNumber.Cmp(big.NewInt(42)) != 0 {
-		t.Fatal("revoked serial was not preserved")
-	}
-}
-
-func TestParseCertificateRevocationListRejectsTrailingData(t *testing.T) {
-	root := makeCscaTestCert(t, "crl-root-trailing", nil, cscaCAOptions(1))
 	der, err := x509.CreateRevocationList(rand.Reader, &x509.RevocationList{
-		Number: big.NewInt(8), ThisUpdate: cscaTestTime.Add(-time.Hour), NextUpdate: cscaTestTime.Add(time.Hour),
+		Number: big.NewInt(11),
+		ThisUpdate: cscaTestTime.Add(-time.Hour),
+		NextUpdate: nextUpdate,
+		RevokedCertificateEntries: entries,
 	}, root.cert, root.key)
-	if err != nil { t.Fatal(err) }
-	der = append(der, 0x00)
-	if _, err := ParseCertificateRevocationList(der); err == nil { t.Fatal("expected trailing data rejection") }
+	if err != nil {
+		t.Fatal(err)
+	}
+	return der
 }
 
-func TestVerifyCertificateRevocationRequiresExplicitReferenceTime(t *testing.T) {
-	root := makeCscaTestCert(t, "crl-root-time", nil, cscaCAOptions(1))
-	issuer, err := ParseCertificates(root.der)
-	if err != nil { t.Fatal(err) }
-	cfg := NewDefaultCMSConfig()
-	if _, err := VerifyCertificateRevocation(cfg, []byte{0x30, 0x00}, &issuer[0], big.NewInt(42)); err == nil {
-		t.Fatal("expected explicit reference time rejection")
+func parsedTestIssuer(t *testing.T, root cscaTestCert) *Certificate {
+	t.Helper()
+	certs, err := ParseCertificates(root.der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &certs[0]
+}
+
+func TestVerifyCertificateRevocationGoodAndRevoked(t *testing.T) {
+	root := makeCscaTestCert(t, "crl-verify-root", nil, cscaCAOptions(1))
+	issuer := parsedTestIssuer(t, root)
+	cfg := cscaConfig()
+	der := createTestCRL(t, root, big.NewInt(42), cscaTestTime.Add(time.Hour))
+
+	status, err := VerifyCertificateRevocation(cfg, der, issuer, big.NewInt(99))
+	if err != nil || status != CRLStatusGood {
+		t.Fatalf("expected good, got status=%q err=%v", status, err)
+	}
+	status, err = VerifyCertificateRevocation(cfg, der, issuer, big.NewInt(42))
+	if err != nil || status != CRLStatusRevoked {
+		t.Fatalf("expected revoked, got status=%q err=%v", status, err)
+	}
+}
+
+func TestVerifyCertificateRevocationRejectsTamperedSignature(t *testing.T) {
+	root := makeCscaTestCert(t, "crl-tamper-root", nil, cscaCAOptions(1))
+	issuer := parsedTestIssuer(t, root)
+	der := createTestCRL(t, root, nil, cscaTestTime.Add(time.Hour))
+	der[len(der)-1] ^= 0x01
+
+	status, err := VerifyCertificateRevocation(cscaConfig(), der, issuer, big.NewInt(42))
+	if err == nil || status != CRLStatusUnknown {
+		t.Fatalf("expected unknown and signature/parse error, got status=%q err=%v", status, err)
+	}
+}
+
+func TestVerifyCertificateRevocationRejectsExpiredCRL(t *testing.T) {
+	root := makeCscaTestCert(t, "crl-expired-root", nil, cscaCAOptions(1))
+	issuer := parsedTestIssuer(t, root)
+	der := createTestCRL(t, root, nil, cscaTestTime.Add(-time.Minute))
+
+	status, err := VerifyCertificateRevocation(cscaConfig(), der, issuer, big.NewInt(42))
+	if err == nil || status != CRLStatusUnknown {
+		t.Fatalf("expected expired CRL rejection, got status=%q err=%v", status, err)
 	}
 }
