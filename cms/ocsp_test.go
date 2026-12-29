@@ -158,3 +158,55 @@ func TestValidateOCSPFreshness(t *testing.T) {
 	}
 }
 
+func TestEvaluateOCSPCertStatusRejectsMissingReferenceAndDuplicate(t *testing.T) {
+	root := makeCscaTestCert(t, "ocsp-evaluate-root", nil, cscaCAOptions(1))
+	issuer := parsedTestIssuer(t, root)
+	leaf := makeCscaTestCert(t, "ocsp-evaluate-leaf", &root, cscaTestOptions{
+		isCA: false,
+		keyUsage: x509.KeyUsageDigitalSignature,
+	})
+	target, err := ParseCertificates(leaf.der)
+	if err != nil { t.Fatal(err) }
+
+	var spki struct {
+		Algorithm AlgorithmIdentifier
+		SubjectPublicKey asn1.BitString
+	}
+	if rest, err := asn1.Unmarshal(issuer.TbsCertificate.SubjectPublicKeyInfo.FullBytes, &spki); err != nil || len(rest) != 0 {
+		t.Fatalf("parse issuer SPKI: %v", err)
+	}
+	alg := asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 2, 1}
+	nameHash, err := (DefaultCryptoHasher{}).CryptoHashByOid(alg, issuer.TbsCertificate.Subject.FullBytes)
+	if err != nil { t.Fatal(err) }
+	keyHash, err := (DefaultCryptoHasher{}).CryptoHashByOid(alg, spki.SubjectPublicKey.Bytes)
+	if err != nil { t.Fatal(err) }
+
+	next := cscaTestTime.Add(time.Hour)
+	single := OCSPSingleResponse{
+		CertID: OCSPCertID{
+			HashAlgorithm: AlgorithmIdentifier{Algorithm: alg},
+			IssuerNameHash: nameHash,
+			IssuerKeyHash: keyHash,
+			SerialNumber: target[0].TbsCertificate.SerialNumber,
+		},
+		CertStatus: asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0},
+		ThisUpdate: cscaTestTime.Add(-time.Minute),
+		NextUpdate: &next,
+	}
+	basic := &BasicOCSPResponse{TBSResponseData: OCSPResponseData{
+		ProducedAt: cscaTestTime,
+		Responses: []OCSPSingleResponse{single},
+	}}
+	if _, err := EvaluateOCSPCertStatus(cscaConfig(), basic, &target[0], issuer, time.Time{}); err == nil {
+		t.Fatal("expected missing reference time rejection")
+	}
+	status, err := EvaluateOCSPCertStatus(cscaConfig(), basic, &target[0], issuer, cscaTestTime)
+	if err != nil || status != OCSPStatusGood {
+		t.Fatalf("expected good status, got status=%q err=%v", status, err)
+	}
+	basic.TBSResponseData.Responses = append(basic.TBSResponseData.Responses, single)
+	if _, err := EvaluateOCSPCertStatus(cscaConfig(), basic, &target[0], issuer, cscaTestTime); err == nil {
+		t.Fatal("expected duplicate matching SingleResponse rejection")
+	}
+}
+
