@@ -58,6 +58,9 @@ func ParseCertificateRevocationList(der []byte) (*CertificateRevocationList, err
 	if len(crl.TBSCertList.Raw) == 0 || crl.SignatureValue.BitLength == 0 {
 		return nil, fmt.Errorf("CRL is missing signed content or signature")
 	}
+	if crl.SignatureValue.BitLength != len(crl.SignatureValue.Bytes)*8 {
+		return nil, fmt.Errorf("CRL signature contains unused bits")
+	}
 	return &crl, nil
 }
 
