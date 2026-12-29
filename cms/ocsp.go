@@ -17,6 +17,8 @@ const (
 	OCSPStatusUnknown OCSPStatus = "unknown"
 )
 
+const maxOCSPResponseSize = 1 << 20 // 1 MiB; caller may impose a lower transport limit.
+
 var (
 	oidOCSPBasicResponse = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 48, 1, 1}
 	oidOCSPSigning       = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 3, 9}
@@ -75,6 +77,9 @@ func ParseOCSPResponse(der []byte) (*OCSPResponse, *BasicOCSPResponse, error) {
 	if len(der) == 0 {
 		return nil, nil, fmt.Errorf("OCSP response DER is empty")
 	}
+	if len(der) > maxOCSPResponseSize {
+		return nil, nil, fmt.Errorf("OCSP response exceeds maximum size of %d bytes", maxOCSPResponseSize)
+	}
 	var response OCSPResponse
 	rest, err := asn1.Unmarshal(der, &response)
 	if err != nil {
@@ -102,6 +107,10 @@ func ParseOCSPResponse(der []byte) (*OCSPResponse, *BasicOCSPResponse, error) {
 	}
 	if len(basic.TBSResponseData.Raw) == 0 || basic.Signature.BitLength == 0 {
 		return &response, nil, fmt.Errorf("BasicOCSPResponse is missing signed data or signature")
+	}
+	rid := basic.TBSResponseData.ResponderID
+	if rid.Class != asn1.ClassContextSpecific || (rid.Tag != 1 && rid.Tag != 2) || len(rid.FullBytes) == 0 {
+		return &response, nil, fmt.Errorf("BasicOCSPResponse has invalid ResponderID")
 	}
 	if basic.TBSResponseData.Version != 0 {
 		return &response, nil, fmt.Errorf("unsupported OCSP response version %d", basic.TBSResponseData.Version)
