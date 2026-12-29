@@ -67,11 +67,12 @@ func MatchOCSPResponderID(config *CMSConfig, responderID asn1.RawValue, responde
 			return false, fmt.Errorf("parse responder certificate subject: %w", err)
 		}
 		return name.Equal(*certName), nil
-	case 2: // byKey [2] KeyHash
-		var keyHash []byte
-		rest, err := asn1.Unmarshal(responderID.Bytes, &keyHash)
-		if err != nil || len(rest) != 0 || len(keyHash) == 0 {
-			return false, fmt.Errorf("parse OCSP responder key hash")
+	case 2: // byKey [2] KeyHash; the OCTET STRING tag is implicit.
+		// RawValue.Bytes therefore contains the hash octets directly, not a
+		// nested universal OCTET STRING encoding.
+		keyHash := responderID.Bytes
+		if len(keyHash) != 20 {
+			return false, fmt.Errorf("OCSP responder key hash must be 20-byte SHA-1")
 		}
 		var spki SubjectPublicKeyInfo
 		rest, err = asn1.Unmarshal(responder.TbsCertificate.SubjectPublicKeyInfo.FullBytes, &spki)
