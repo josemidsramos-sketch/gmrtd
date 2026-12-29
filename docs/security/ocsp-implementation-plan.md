@@ -79,8 +79,8 @@ Validate CHOICE tags and reject unsupported critical extensions. Do not treat an
 
 Use synthetic certificates and OCSP responses only; no personal passport data is required.
 
-- Valid issuer-signed response: good and revoked (an end-to-end authenticated `good` response test is now added; revoked end-to-end coverage remains pending).
-- End-to-end rejection of a tampered issuer-signed OCSP response signature (test added; execution remains pending).
+- Valid issuer-signed response: good, revoked, and unknown (end-to-end authenticated tests for all three statuses are now added; execution remains pending).
+- End-to-end rejection of a tampered issuer-signed OCSP response signature and tampered signed ResponseData DER (tests added; execution remains pending).
 - Valid delegated responder with OCSP Signing EKU.
 - Delegated responder without OCSP Signing EKU.
 - Untrusted, expired, not-yet-valid, or revoked responder certificate (explicit expired and not-yet-valid rejection tests are now present; responder-certificate revocation checking and its test remain unimplemented).
@@ -89,6 +89,7 @@ Use synthetic certificates and OCSP responses only; no personal passport data is
 - Stale response, future thisUpdate, future producedAt, valid pre-produced response (`producedAt` before `thisUpdate`), and missing nextUpdate.
 - Duplicate matching SingleResponses and conflicting statuses.
 - Unknown critical extensions and malformed/trailing DER.
+- End-to-end authenticated `unknown` status (test added; execution remains pending).
 - Unsupported response type and unsuccessful outer response status.
 - Resource-limit tests for oversized response and excessive embedded certificates.
 - Historical validation around revocationTime.
