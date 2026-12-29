@@ -162,8 +162,37 @@ func MatchOCSPCertID(config *CMSConfig, id OCSPCertID, certificate, issuer *Cert
 	return true, nil
 }
 
+// OCSPRevokedInfo preserves the revocation time and optional RFC 6960 reason.
+type OCSPRevokedInfo struct {
+	RevocationTime time.Time
+	Reason         *asn1.Enumerated
+}
+
+// ParseOCSPRevokedInfo decodes the revoked [1] IMPLICIT RevokedInfo choice.
+// The returned reason is nil when the optional reason field is absent.
+func ParseOCSPRevokedInfo(status asn1.RawValue) (*OCSPRevokedInfo, error) {
+	if status.Class != asn1.ClassContextSpecific || status.Tag != 1 || !status.IsCompound || len(status.Bytes) == 0 {
+		return nil, fmt.Errorf("malformed OCSP revoked status")
+	}
+	sequenceDER, err := asn1.Marshal(asn1.RawValue{
+		Class: asn1.ClassUniversal, Tag: asn1.TagSequence,
+		IsCompound: true, Bytes: status.Bytes,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("encode OCSP RevokedInfo: %w", err)
+	}
+	var revoked OCSPRevokedInfo
+	rest, err := asn1.Unmarshal(sequenceDER, &revoked)
+	if err != nil || len(rest) != 0 || revoked.RevocationTime.IsZero() {
+		return nil, fmt.Errorf("decode OCSP RevokedInfo")
+	}
+	revoked.RevocationTime = revoked.RevocationTime.UTC()
+	return &revoked, nil
+}
+
 // ParseOCSPSingleResponseStatus decodes the context-specific CertStatus choice.
-// A malformed or unsupported choice is an error and must be treated as unknown.
+// It preserves backward compatibility; use ParseOCSPRevokedInfo when the reason
+// code is also needed for audit or reporting.
 func ParseOCSPSingleResponseStatus(status asn1.RawValue) (OCSPStatus, *time.Time, error) {
 	if status.Class != asn1.ClassContextSpecific {
 		return OCSPStatusUnknown, nil, fmt.Errorf("OCSP CertStatus is not context-specific")
@@ -179,29 +208,12 @@ func ParseOCSPSingleResponseStatus(status asn1.RawValue) (OCSPStatus, *time.Time
 			return OCSPStatusUnknown, nil, fmt.Errorf("malformed OCSP unknown status")
 		}
 		return OCSPStatusUnknown, nil, nil
-	case 1: // revoked [1] IMPLICIT RevokedInfo
-		if !status.IsCompound || len(status.Bytes) == 0 {
-			return OCSPStatusUnknown, nil, fmt.Errorf("malformed OCSP revoked status")
-		}
-		// CertStatus.revoked is [1] IMPLICIT RevokedInfo, so RawValue.Bytes
-		// contains the SEQUENCE contents rather than a universal SEQUENCE tag.
-		// Re-wrap those contents before decoding the RevokedInfo fields.
-		sequenceDER, err := asn1.Marshal(asn1.RawValue{
-			Class: asn1.ClassUniversal, Tag: asn1.TagSequence,
-			IsCompound: true, Bytes: status.Bytes,
-		})
+	case 1:
+		revoked, err := ParseOCSPRevokedInfo(status)
 		if err != nil {
-			return OCSPStatusUnknown, nil, fmt.Errorf("encode OCSP RevokedInfo: %w", err)
+			return OCSPStatusUnknown, nil, err
 		}
-		var revoked struct {
-			RevocationTime time.Time
-			Reason *asn1.Enumerated `asn1:"explicit,optional,tag:0"`
-		}
-		rest, err := asn1.Unmarshal(sequenceDER, &revoked)
-		if err != nil || len(rest) != 0 || revoked.RevocationTime.IsZero() {
-			return OCSPStatusUnknown, nil, fmt.Errorf("decode OCSP RevokedInfo")
-		}
-		t := revoked.RevocationTime.UTC()
+		t := revoked.RevocationTime
 		return OCSPStatusRevoked, &t, nil
 	default:
 		return OCSPStatusUnknown, nil, fmt.Errorf("unsupported OCSP CertStatus tag %d", status.Tag)
