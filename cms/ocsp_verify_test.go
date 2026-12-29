@@ -110,6 +110,36 @@ func TestVerifyOCSPResponseSignatureAndResponderID(t *testing.T) {
 	}
 }
 
+func TestVerifyOCSPResponseSignatureRejectsTamperedResponseData(t *testing.T) {
+	responder := makeCscaTestCert(t, "ocsp-tampered-response-data", nil, cscaCAOptions(0))
+	parsed, err := ParseCertificates(responder.der)
+	if err != nil || len(parsed) != 1 {
+		t.Fatalf("parse responder certificate: %v", err)
+	}
+	basic := makeSignedTestBasicOCSP(t, responder)
+	if len(basic.TBSResponseData.Raw) == 0 {
+		t.Fatal("test fixture has no original ResponseData DER")
+	}
+	basic.TBSResponseData.Raw = append([]byte(nil), basic.TBSResponseData.Raw...)
+	basic.TBSResponseData.Raw[len(basic.TBSResponseData.Raw)-1] ^= 0x01
+	if err := VerifyOCSPResponseSignature(cscaConfig(), basic, &parsed[0]); err == nil {
+		t.Fatal("tampered ResponseData was accepted")
+	}
+}
+
+func TestVerifyOCSPResponseSignatureRejectsUnusedSignatureBits(t *testing.T) {
+	responder := makeCscaTestCert(t, "ocsp-unused-signature-bits", nil, cscaCAOptions(0))
+	parsed, err := ParseCertificates(responder.der)
+	if err != nil || len(parsed) != 1 {
+		t.Fatalf("parse responder certificate: %v", err)
+	}
+	basic := makeSignedTestBasicOCSP(t, responder)
+	basic.Signature.BitLength--
+	if err := VerifyOCSPResponseSignature(cscaConfig(), basic, &parsed[0]); err == nil {
+		t.Fatal("OCSP signature with unused bits was accepted")
+	}
+}
+
 func TestMatchOCSPResponderIDRejectsDifferentCertificate(t *testing.T) {
 	first := makeCscaTestCert(t, "ocsp-first", nil, cscaCAOptions(0))
 	second := makeCscaTestCert(t, "ocsp-second", nil, cscaCAOptions(0))
