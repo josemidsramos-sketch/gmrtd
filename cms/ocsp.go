@@ -183,11 +183,21 @@ func ParseOCSPSingleResponseStatus(status asn1.RawValue) (OCSPStatus, *time.Time
 		if !status.IsCompound || len(status.Bytes) == 0 {
 			return OCSPStatusUnknown, nil, fmt.Errorf("malformed OCSP revoked status")
 		}
+		// CertStatus.revoked is [1] IMPLICIT RevokedInfo, so RawValue.Bytes
+		// contains the SEQUENCE contents rather than a universal SEQUENCE tag.
+		// Re-wrap those contents before decoding the RevokedInfo fields.
+		sequenceDER, err := asn1.Marshal(asn1.RawValue{
+			Class: asn1.ClassUniversal, Tag: asn1.TagSequence,
+			IsCompound: true, Bytes: status.Bytes,
+		})
+		if err != nil {
+			return OCSPStatusUnknown, nil, fmt.Errorf("encode OCSP RevokedInfo: %w", err)
+		}
 		var revoked struct {
 			RevocationTime time.Time
 			Reason *asn1.Enumerated `asn1:"explicit,optional,tag:0"`
 		}
-		rest, err := asn1.Unmarshal(status.Bytes, &revoked)
+		rest, err := asn1.Unmarshal(sequenceDER, &revoked)
 		if err != nil || len(rest) != 0 || revoked.RevocationTime.IsZero() {
 			return OCSPStatusUnknown, nil, fmt.Errorf("decode OCSP RevokedInfo")
 		}
