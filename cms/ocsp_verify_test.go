@@ -3,6 +3,7 @@ package cms
 import (
 	"crypto/ecdsa"
 	"crypto/rand"
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/asn1"
 	"math/big"
@@ -85,5 +86,36 @@ func TestMatchOCSPResponderIDRejectsDifferentCertificate(t *testing.T) {
 	ok, err = MatchOCSPResponderID(cscaConfig(), basic.TBSResponseData.ResponderID, &firstParsed[0])
 	if err != nil || !ok {
 		t.Fatalf("matching responder certificate did not match: ok=%v err=%v", ok, err)
+	}
+}
+
+
+func TestMatchOCSPResponderIDByKey(t *testing.T) {
+	responder := makeCscaTestCert(t, "ocsp-bykey", nil, cscaCAOptions(0))
+	parsed, err := ParseCertificates(responder.der)
+	if err != nil || len(parsed) != 1 {
+		t.Fatalf("parse responder certificate: %v", err)
+	}
+	keyHash := sha1.Sum(parsed[0].TbsCertificate.SubjectPublicKeyInfo.SubjectPublicKey.Bytes)
+	id := asn1.RawValue{
+		Class: asn1.ClassContextSpecific,
+		Tag: 2,
+		IsCompound: true,
+		Bytes: keyHash[:],
+	}
+	ok, err := MatchOCSPResponderID(cscaConfig(), id, &parsed[0])
+	if err != nil || !ok {
+		t.Fatalf("valid implicit byKey hash did not match: ok=%v err=%v", ok, err)
+	}
+	wrong := append([]byte(nil), keyHash[:]...)
+	wrong[0] ^= 0xff
+	id.Bytes = wrong
+	ok, err = MatchOCSPResponderID(cscaConfig(), id, &parsed[0])
+	if err != nil || ok {
+		t.Fatalf("wrong byKey hash matched: ok=%v err=%v", ok, err)
+	}
+	id.Bytes = []byte{1, 2, 3}
+	if _, err := MatchOCSPResponderID(cscaConfig(), id, &parsed[0]); err == nil {
+		t.Fatal("malformed byKey hash length was accepted")
 	}
 }
