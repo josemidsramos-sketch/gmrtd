@@ -1,0 +1,117 @@
+package cms
+
+import (
+	"bytes"
+	"crypto/x509"
+	"encoding/asn1"
+	"math/big"
+	"testing"
+	"time"
+)
+
+func makeTestOCSPResponseDER(t *testing.T) []byte {
+	t.Helper()
+	responderID := asn1.RawValue{FullBytes: []byte{0xa2, 0x00}}
+	goodStatus := asn1.RawValue{FullBytes: []byte{0x80, 0x00}}
+	data := OCSPResponseData{
+		ResponderID: responderID,
+		ProducedAt: cscaTestTime,
+		Responses: []OCSPSingleResponse{{
+			CertID: OCSPCertID{
+				HashAlgorithm: AlgorithmIdentifier{Algorithm: asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 2, 1}},
+				IssuerNameHash: []byte{1},
+				IssuerKeyHash: []byte{2},
+				SerialNumber: big.NewInt(42),
+			},
+			CertStatus: goodStatus,
+			ThisUpdate: cscaTestTime.Add(-time.Minute),
+		}},
+	}
+	dataDER, err := asn1.Marshal(data)
+	if err != nil { t.Fatal(err) }
+	basicDER, err := asn1.Marshal(struct {
+		TBSResponseData    asn1.RawValue
+		SignatureAlgorithm AlgorithmIdentifier
+		Signature          asn1.BitString
+	}{
+		TBSResponseData: asn1.RawValue{FullBytes: dataDER},
+		SignatureAlgorithm: AlgorithmIdentifier{Algorithm: asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 2}},
+		Signature: asn1.BitString{Bytes: []byte{1}, BitLength: 8},
+	})
+	if err != nil { t.Fatal(err) }
+	outerDER, err := asn1.Marshal(OCSPResponse{
+		Status: 0,
+		ResponseBytes: &OCSPResponseBytes{
+			ResponseType: oidOCSPBasicResponse,
+			Response: basicDER,
+		},
+	})
+	if err != nil { t.Fatal(err) }
+	return outerDER
+}
+
+func TestParseOCSPResponseBasic(t *testing.T) {
+	outer, basic, err := ParseOCSPResponse(makeTestOCSPResponseDER(t))
+	if err != nil { t.Fatalf("ParseOCSPResponse: %v", err) }
+	if outer.Status != 0 || basic == nil || len(basic.TBSResponseData.Responses) != 1 {
+		t.Fatal("parsed OCSP response does not contain expected BasicOCSPResponse")
+	}
+}
+
+func TestParseOCSPResponseRejectsTrailingData(t *testing.T) {
+	der := append(makeTestOCSPResponseDER(t), 0x00)
+	if _, _, err := ParseOCSPResponse(der); err == nil {
+		t.Fatal("expected trailing data rejection")
+	}
+}
+
+func TestParseOCSPResponseRejectsUnsupportedResponseType(t *testing.T) {
+	der, err := asn1.Marshal(OCSPResponse{
+		Status: 0,
+		ResponseBytes: &OCSPResponseBytes{
+			ResponseType: asn1.ObjectIdentifier{1, 2, 3, 4},
+			Response: []byte{0x30, 0x00},
+		},
+	})
+	if err != nil { t.Fatal(err) }
+	if _, _, err := ParseOCSPResponse(der); err == nil {
+		t.Fatal("expected unsupported response type rejection")
+	}
+}
+
+func TestParseOCSPResponseRejectsUnsuccessfulStatus(t *testing.T) {
+	der, err := asn1.Marshal(OCSPResponse{Status: 2})
+	if err != nil { t.Fatal(err) }
+	if _, _, err := ParseOCSPResponse(der); err == nil {
+		t.Fatal("expected unsuccessful status rejection")
+	}
+}
+
+func TestMatchOCSPCertID(t *testing.T) {
+	root := makeCscaTestCert(t, "ocsp-certid-root", nil, cscaCAOptions(1))
+	issuer := parsedTestIssuer(t, root)
+	leaf := makeCscaTestCert(t, "ocsp-certid-leaf", &root, cscaTestOptions{
+		isCA: false,
+		keyUsage: x509.KeyUsageDigitalSignature,
+	})
+	target, err := ParseCertificates(leaf.der)
+	if err != nil { t.Fatal(err) }
+	alg := asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 2, 1}
+	var spki struct {
+		Algorithm AlgorithmIdentifier
+		SubjectPublicKey asn1.BitString
+	}
+	if rest, err := asn1.Unmarshal(issuer.TbsCertificate.SubjectPublicKeyInfo.FullBytes, &spki); err != nil || len(rest) != 0 {
+		t.Fatalf("parse issuer SPKI: %v", err)
+	}
+	nameHash, err := (DefaultCryptoHasher{}).CryptoHashByOid(alg, issuer.TbsCertificate.Subject.FullBytes)
+	if err != nil { t.Fatal(err) }
+	keyHash, err := (DefaultCryptoHasher{}).CryptoHashByOid(alg, spki.SubjectPublicKey.Bytes)
+	if err != nil { t.Fatal(err) }
+	id := OCSPCertID{HashAlgorithm: AlgorithmIdentifier{Algorithm: alg}, IssuerNameHash: nameHash, IssuerKeyHash: keyHash, SerialNumber: target[0].TbsCertificate.SerialNumber}
+	ok, err := MatchOCSPCertID(cscaConfig(), id, &target[0], issuer)
+	if err != nil || !ok { t.Fatalf("expected matching CertID, got ok=%v err=%v", ok, err) }
+	id.IssuerKeyHash = bytes.Repeat([]byte{0}, len(keyHash))
+	ok, err = MatchOCSPCertID(cscaConfig(), id, &target[0], issuer)
+	if err != nil || ok { t.Fatalf("expected issuer key mismatch, got ok=%v err=%v", ok, err) }
+}
