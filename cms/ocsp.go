@@ -241,12 +241,35 @@ func ValidateOCSPFreshness(producedAt, thisUpdate time.Time, nextUpdate *time.Ti
 // certificate and evaluates its status at referenceTime. This function does
 // NOT authenticate the BasicOCSPResponse signature or responder; callers must
 // not treat its result as trusted revocation evidence until those checks exist.
+// validateOCSPExtensions rejects critical extensions until an explicit RFC 6960
+// extension policy is implemented. Duplicate extension OIDs are rejected to
+// avoid ambiguous interpretation. Non-critical extensions are retained but ignored.
+func validateOCSPExtensions(extensions Extensions, scope string) error {
+	seen := make(map[string]struct{}, len(extensions))
+	for i, extension := range extensions {
+		oid := extension.ObjectId.String()
+		if oid == "" {
+			return fmt.Errorf("%s extension %d has an empty OID", scope, i)
+		}
+		if _, exists := seen[oid]; exists {
+			return fmt.Errorf("%s contains duplicate extension %s", scope, oid)
+		}
+		seen[oid] = struct{}{}
+		if bool(extension.Critical) {
+			return fmt.Errorf("%s contains unsupported critical extension %s", scope, oid)
+		}
+	}
+	return nil
+}
 func EvaluateOCSPCertStatus(config *CMSConfig, basic *BasicOCSPResponse, certificate, issuer *Certificate, referenceTime time.Time) (OCSPStatus, error) {
 	if config == nil || config.Hasher == nil || basic == nil || certificate == nil || issuer == nil {
 		return OCSPStatusUnknown, fmt.Errorf("OCSP response, CMS config, target and issuer are required")
 	}
 	if referenceTime.IsZero() {
 		return OCSPStatusUnknown, fmt.Errorf("OCSP reference time is required")
+	}
+	if err := validateOCSPExtensions(basic.TBSResponseData.ResponseExtensions, "OCSP ResponseData"); err != nil {
+		return OCSPStatusUnknown, err
 	}
 	var matched *OCSPSingleResponse
 	for i := range basic.TBSResponseData.Responses {
@@ -265,6 +288,9 @@ func EvaluateOCSPCertStatus(config *CMSConfig, basic *BasicOCSPResponse, certifi
 	}
 	if matched == nil {
 		return OCSPStatusUnknown, fmt.Errorf("OCSP response has no matching SingleResponse")
+	}
+	if err := validateOCSPExtensions(matched.Extensions, "OCSP SingleResponse"); err != nil {
+		return OCSPStatusUnknown, err
 	}
 	if err := ValidateOCSPFreshness(basic.TBSResponseData.ProducedAt, matched.ThisUpdate, matched.NextUpdate, referenceTime); err != nil {
 		return OCSPStatusUnknown, err
