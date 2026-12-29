@@ -18,6 +18,11 @@ func createTestCRL(t *testing.T, root cscaTestCert, revokedSerial *big.Int, next
 			RevocationTime: cscaTestTime.Add(-time.Minute),
 		})
 	}
+	return createTestCRLWithEntries(t, root, entries, nextUpdate)
+}
+
+func createTestCRLWithEntries(t *testing.T, root cscaTestCert, entries []x509.RevocationListEntry, nextUpdate time.Time) []byte {
+	t.Helper()
 	der, err := x509.CreateRevocationList(rand.Reader, &x509.RevocationList{
 		Number: big.NewInt(11),
 		ThisUpdate: cscaTestTime.Add(-time.Hour),
@@ -120,5 +125,32 @@ func TestValidateUniqueExtensionsAcceptsDistinctOIDs(t *testing.T) {
 	}
 	if err := validateUniqueExtensions(ext, "CRL"); err != nil {
 		t.Fatalf("expected distinct CRL extensions to be accepted: %v", err)
+	}
+}
+
+func TestVerifyCertificateRevocationRejectsDuplicateSerial(t *testing.T) {
+	root := makeCscaTestCert(t, "crl-duplicate-serial", nil, cscaCAOptions(1))
+	issuer := parsedTestIssuer(t, root)
+	entries := []x509.RevocationListEntry{
+		{SerialNumber: big.NewInt(42), RevocationTime: cscaTestTime.Add(-time.Minute)},
+		{SerialNumber: big.NewInt(42), RevocationTime: cscaTestTime.Add(-2 * time.Minute)},
+	}
+	der := createTestCRLWithEntries(t, root, entries, cscaTestTime.Add(time.Hour))
+	status, err := VerifyCertificateRevocation(cscaConfig(), der, issuer, big.NewInt(42))
+	if err == nil || status != CRLStatusUnknown {
+		t.Fatalf("expected duplicate serial rejection, got status=%q err=%v", status, err)
+	}
+}
+
+func TestVerifyCertificateRevocationRejectsFutureRevocationTime(t *testing.T) {
+	root := makeCscaTestCert(t, "crl-future-revocation", nil, cscaCAOptions(1))
+	issuer := parsedTestIssuer(t, root)
+	entries := []x509.RevocationListEntry{
+		{SerialNumber: big.NewInt(42), RevocationTime: cscaTestTime.Add(time.Hour)},
+	}
+	der := createTestCRLWithEntries(t, root, entries, cscaTestTime.Add(2*time.Hour))
+	status, err := VerifyCertificateRevocation(cscaConfig(), der, issuer, big.NewInt(42))
+	if err == nil || status != CRLStatusUnknown {
+		t.Fatalf("expected future revocation time rejection, got status=%q err=%v", status, err)
 	}
 }
