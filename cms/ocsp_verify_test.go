@@ -100,7 +100,7 @@ func TestMatchOCSPResponderIDByKey(t *testing.T) {
 	id := asn1.RawValue{
 		Class: asn1.ClassContextSpecific,
 		Tag: 2,
-		IsCompound: true,
+		IsCompound: false,
 		Bytes: keyHash[:],
 	}
 	ok, err := MatchOCSPResponderID(cscaConfig(), id, &parsed[0])
