@@ -81,7 +81,7 @@ Use synthetic certificates and OCSP responses only; no personal passport data is
 - Valid issuer-signed response: good and revoked.
 - Valid delegated responder with OCSP Signing EKU.
 - Delegated responder without OCSP Signing EKU.
-- Untrusted, expired, not-yet-valid, or revoked responder certificate (expired and revoked responder cases still need explicit tests and revocation-check integration).
+- Untrusted, expired, not-yet-valid, or revoked responder certificate (explicit expired and not-yet-valid rejection tests are now present; responder-certificate revocation checking and its test remain unimplemented).
 - Tampered response signature and wrong signer.
 - Wrong issuer name hash, wrong issuer key hash, wrong serial, unsupported CertID hash.
 - Stale response, future thisUpdate, future producedAt, and missing nextUpdate.
