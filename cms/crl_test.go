@@ -76,3 +76,28 @@ func TestVerifyCertificateRevocationRejectsExpiredCRL(t *testing.T) {
 		t.Fatalf("expected expired CRL rejection, got status=%q err=%v", status, err)
 	}
 }
+
+
+func TestVerifyCertificateRevocationRejectsWrongIssuer(t *testing.T) {
+	root := makeCscaTestCert(t, "crl-right-issuer", nil, cscaCAOptions(1))
+	other := makeCscaTestCert(t, "crl-wrong-issuer", nil, cscaCAOptions(1))
+	issuer := parsedTestIssuer(t, other)
+	der := createTestCRL(t, root, nil, cscaTestTime.Add(time.Hour))
+
+	status, err := VerifyCertificateRevocation(cscaConfig(), der, issuer, big.NewInt(42))
+	if err == nil || status != CRLStatusUnknown {
+		t.Fatalf("expected issuer mismatch rejection, got status=%q err=%v", status, err)
+	}
+}
+
+func TestVerifyCertificateRevocationRejectsAKIMismatch(t *testing.T) {
+	root := makeCscaTestCert(t, "crl-aki-issuer", nil, cscaCAOptions(1))
+	other := makeCscaTestCert(t, "crl-aki-issuer", nil, cscaCAOptions(1))
+	issuer := parsedTestIssuer(t, other)
+	der := createTestCRL(t, root, nil, cscaTestTime.Add(time.Hour))
+
+	status, err := VerifyCertificateRevocation(cscaConfig(), der, issuer, big.NewInt(42))
+	if err == nil || status != CRLStatusUnknown {
+		t.Fatalf("expected AKI mismatch rejection, got status=%q err=%v", status, err)
+	}
+}
