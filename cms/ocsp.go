@@ -255,9 +255,6 @@ func ValidateOCSPFreshness(producedAt, thisUpdate time.Time, nextUpdate *time.Ti
 	if !ref.Before(nextUpdate.UTC()) {
 		return fmt.Errorf("OCSP SingleResponse has expired")
 	}
-	if producedAt.Before(thisUpdate) {
-		return fmt.Errorf("OCSP producedAt precedes thisUpdate")
-	}
 	return nil
 }
 
