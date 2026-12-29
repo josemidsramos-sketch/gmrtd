@@ -488,6 +488,7 @@ func resignAuthenticatedOCSPFixture(t *testing.T, basic *BasicOCSPResponse, issu
 	if len(data.Responses) != 1 {
 		t.Fatalf("expected one SingleResponse, got %d", len(data.Responses))
 	}
+	data.Responses[0].Raw = nil
 	data.Responses[0].CertStatus = status
 	dataDER, err := asn1.Marshal(data)
 	if err != nil {
