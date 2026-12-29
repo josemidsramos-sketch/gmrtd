@@ -106,7 +106,8 @@ func VerifyCertificateRevocation(config *CMSConfig, crlDER []byte, issuer *Certi
 	}
 	ref := config.ReferenceTime.UTC()
 	if ref.Before(crl.TBSCertList.ThisUpdate) { return CRLStatusUnknown, fmt.Errorf("CRL is not yet valid") }
-	if ref.After(*crl.TBSCertList.NextUpdate) { return CRLStatusUnknown, fmt.Errorf("CRL has expired") }
+	// nextUpdate is the exclusive end of the CRL validity interval.
+	if !ref.Before(*crl.TBSCertList.NextUpdate) { return CRLStatusUnknown, fmt.Errorf("CRL has expired") }
 	if err := validateUniqueExtensions(crl.TBSCertList.Extensions, "CRL"); err != nil { return CRLStatusUnknown, err }
 	if err := validateCRLExtensions(crl.TBSCertList.Extensions); err != nil { return CRLStatusUnknown, err }
 	aki, err := crl.TBSCertList.Extensions.AuthorityKeyIdentifier()
