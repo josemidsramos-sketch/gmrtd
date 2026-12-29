@@ -32,7 +32,9 @@ The current branch implements the following lower-level functions in package `cm
 - `MatchOCSPResponderID(config, responderID, responder)`: matches byName or byKey.
 - `AuthorizeOCSPResponder(config, responder, issuer, referenceTime)`: authorizes the issuer itself or a directly delegated responder.
 - `VerifyOCSPResponseSignature(config, basic, responder)`: verifies the signature over the exact ResponseData DER.
-- `VerifyAndEvaluateOCSPResponse(config, basic, certificate, issuer, responder, referenceTime)`: combines responder authorization, signature verification, and status evaluation.
+- `VerifyAndEvaluateOCSPResponse(config, basic, certificate, issuer, responder, referenceTime)`: combines issuer-responder authorization, signature verification, and status evaluation. It now fails closed for delegated responders.
+- `AuthorizeOCSPResponderWithCRL(config, responder, issuer, referenceTime, crlDER)`: applies the strict delegated-responder policy, requiring a current issuer-signed CRL that reports the delegated certificate as good.
+- `VerifyAndEvaluateOCSPResponseWithCRL(config, basic, certificate, issuer, responder, referenceTime, crlDER)`: strict authenticated entry point for delegated responders, combining CRL-backed responder authorization, signature verification, and status evaluation.
 
 There is not yet a single convenience function named `VerifyCertificateOCSP`. The caller must parse the response, supply the independently trusted issuer and responder certificate, and use the authenticated combined entry point. No network fetch or automatic trust-anchor discovery is performed.
 
@@ -45,7 +47,7 @@ There is not yet a single convenience function named `VerifyCertificateOCSP`. Th
 5. Compare the CertID serial number exactly with the target certificate serial.
 6. Verify the BasicOCSPResponse signature using the existing Gmrtd signature verifier over the exact DER `ResponseData`.
 7. The current API requires the caller to supply the responder certificate explicitly. It does not extract, select, or validate certificates embedded in `BasicOCSPResponse`; embedded-certificate resolution remains unimplemented. Never trust an embedded certificate merely because it is embedded.
-8. For a delegated responder supplied by the caller, verify its certificate path to the supplied issuer at the explicit reference time, require the OCSP Signing EKU (1.3.6.1.5.5.7.3.9), enforce `digitalSignature` KeyUsage and validity, and verify that it is directly issued by the supplied issuer. Indirect delegation and responder-certificate revocation checking are not implemented. The `id-pkix-ocsp-nocheck` extension (1.3.6.1.5.5.7.48.1.5) is not currently interpreted; its presence must not be treated by this implementation as proof that the responder certificate is otherwise trustworthy or as a substitute for a documented revocation policy. Until responder-certificate revocation checking is implemented, delegated responder authorization is incomplete for deployments that require that check. Both the responder and issuer must retain their original parsed DER; empty raw certificate encodings are rejected to prevent an empty-value equality check from treating two incomplete objects as the same certificate.
+8. For a delegated responder supplied by the caller, verify its certificate path to the supplied issuer at the explicit reference time, require the OCSP Signing EKU (1.3.6.1.5.5.7.3.9), enforce `digitalSignature` KeyUsage and validity, and verify that it is directly issued by the supplied issuer. Indirect delegation is not implemented. The `id-pkix-ocsp-nocheck` extension (1.3.6.1.5.5.7.48.1.5) is deliberately ignored as a bypass: this product policy always requires a current issuer-signed CRL for delegated responder certificates. `AuthorizeOCSPResponderWithCRL` and `VerifyAndEvaluateOCSPResponseWithCRL` enforce this policy and fail closed if the CRL is missing, stale, invalid, or reports the responder as revoked. The older `VerifyAndEvaluateOCSPResponse` entry point rejects delegated responders so it cannot silently skip the revocation check. The issuer-as-responder case relies on the caller's independently validated issuer chain. Both the responder and issuer must retain their original parsed DER; empty raw certificate encodings are rejected to prevent an empty-value equality check from treating two incomplete objects as the same certificate.
 9. Validate `producedAt`, `thisUpdate`, and optional `nextUpdate` against the explicit reference time. `producedAt` may precede `thisUpdate` because RFC 6960 permits pre-produced responses. The current product policy conservatively rejects absent `nextUpdate`, although RFC 6960 permits its omission; this is an explicit interoperability restriction, not a protocol requirement.
 10. Preserve revocation time and reason when status is revoked. Interpret `revoked` at the requested historical reference time, not simply by the current wall clock.
 11. Return `good` only after signature, signer authorization, CertID, and freshness checks all pass. Return `unknown` with an error for malformed, unsupported, stale, unauthenticated, conflicting, or inconclusive evidence. A well-formed, authenticated OCSP `unknown` CertStatus is returned as `unknown` without treating that protocol status as a parser or verification error.
@@ -84,7 +86,7 @@ Use synthetic certificates and OCSP responses only; no personal passport data is
 - End-to-end rejection of a tampered issuer-signed OCSP response signature and tampered signed ResponseData DER (tests added; execution remains pending).
 - Valid delegated responder with OCSP Signing EKU.
 - Delegated responder without OCSP Signing EKU.
-- Untrusted, expired, not-yet-valid, or revoked responder certificate (explicit expired and not-yet-valid rejection tests are now present; responder-certificate revocation checking, `id-pkix-ocsp-nocheck` policy, and related tests remain unimplemented).
+- Untrusted, expired, not-yet-valid, or revoked responder certificate (explicit validity tests are present; CRL-backed delegated-responder good/revoked/missing-CRL tests have now been added; execution remains pending).
 - Tampered response signature, tampered signed ResponseData DER, and wrong signer (authenticated-entry-point tampering regression test added).
 - Wrong issuer name hash, wrong issuer key hash, wrong serial, unsupported CertID hash.
 - Stale response, future thisUpdate, future producedAt, valid pre-produced response (`producedAt` before `thisUpdate`), and missing nextUpdate. CRL validity also treats `nextUpdate` as an exclusive boundary; a regression test rejects a CRL at the exact `nextUpdate` instant.
@@ -92,7 +94,7 @@ Use synthetic certificates and OCSP responses only; no personal passport data is
 - Unknown critical extensions and malformed/trailing DER.
 - End-to-end authenticated `unknown` status (test added; execution remains pending).
 - Unsupported response type and unsuccessful outer response status.
-- Resource-limit tests for oversized response and excessive embedded certificates.
+- Resource-limit tests for oversized response and excessive embedded certificates. Embedded responder-certificate extraction/selection remains unimplemented.
 - Historical validation around revocationTime.
 
 ## Acceptance criteria
