@@ -95,6 +95,9 @@ func MatchOCSPResponderID(config *CMSConfig, responderID asn1.RawValue, responde
 		if err != nil || len(rest) != 0 {
 			return false, fmt.Errorf("parse responder SubjectPublicKeyInfo")
 		}
+		if spki.SubjectPublicKey.BitLength != len(spki.SubjectPublicKey.Bytes)*8 {
+			return false, fmt.Errorf("responder subjectPublicKey is not octet-aligned")
+		}
 		expected, err := config.Hasher.CryptoHashByOid(oid.OidHashAlgorithmSHA1, spki.SubjectPublicKey.Bytes)
 		if err != nil {
 			return false, fmt.Errorf("hash responder public key: %w", err)
@@ -115,6 +118,9 @@ func AuthorizeOCSPResponder(config *CMSConfig, responder, issuer *Certificate, r
 	}
 	if referenceTime.IsZero() {
 		return fmt.Errorf("explicit OCSP reference time is required")
+	}
+	if len(responder.Raw) == 0 || len(issuer.Raw) == 0 {
+		return fmt.Errorf("responder and trusted issuer must retain their original DER certificates")
 	}
 	local := *config
 	local.ReferenceTime = &referenceTime
