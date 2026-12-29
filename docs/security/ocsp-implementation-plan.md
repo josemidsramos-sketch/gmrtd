@@ -2,7 +2,7 @@
 
 ## Status
 
-Implementation plan only. This document does not implement OCSP, does not change certificate verification behavior, and does not make any revocation decision.
+Implementation is present in this branch as a proposed, isolated change. It includes OCSP response parsing, CertID/status evaluation, freshness checks, responder authorization, and BasicOCSPResponse signature verification. This is not yet a validated or production-approved implementation: CI and independent security review are still required, and no revocation decision should be relied upon until those gates pass.
 
 This branch is isolated from the default branch and starts at the CRL work currently proposed in PR #6. It must remain unmerged until implementation and CI evidence are reviewed.
 
