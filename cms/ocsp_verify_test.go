@@ -555,3 +555,51 @@ func TestVerifyAndEvaluateOCSPResponseReturnsAuthenticatedUnknownStatus(t *testi
 		t.Fatalf("expected authenticated unknown status, got status=%q err=%v", status, err)
 	}
 }
+
+func TestAuthorizeOCSPResponderWithCRLRequiresGoodIssuerCRL(t *testing.T) {
+	issuerFixture := makeCscaTestCert(t, "ocsp-crl-issuer", nil, cscaCAOptions(1))
+	delegatedFixture := makeDelegatedOCSPTestCert(t, issuerFixture, true, x509.KeyUsageDigitalSignature, false, false)
+	issuerCerts, err := ParseCertificates(issuerFixture.der)
+	if err != nil || len(issuerCerts) != 1 {
+		t.Fatalf("parse issuer: %v", err)
+	}
+	responderCerts, err := ParseCertificates(delegatedFixture.der)
+	if err != nil || len(responderCerts) != 1 {
+		t.Fatalf("parse delegated responder: %v", err)
+	}
+	issuer, responder := &issuerCerts[0], &responderCerts[0]
+	ref := cscaTestTime
+	if err := AuthorizeOCSPResponderWithCRL(cscaConfig(), responder, issuer, ref, nil); err == nil {
+		t.Fatal("delegated responder was accepted without issuer CRL")
+	}
+
+	goodCRL := createTestCRL(t, issuerFixture, nil, cscaTestTime.Add(time.Hour))
+	if err := AuthorizeOCSPResponderWithCRL(cscaConfig(), responder, issuer, ref, goodCRL); err != nil {
+		t.Fatalf("delegated responder with good issuer CRL rejected: %v", err)
+	}
+
+	revokedCRL := createTestCRL(t, issuerFixture, responder.TbsCertificate.SerialNumber, cscaTestTime.Add(time.Hour))
+	if err := AuthorizeOCSPResponderWithCRL(cscaConfig(), responder, issuer, ref, revokedCRL); err == nil {
+		t.Fatal("revoked delegated responder was accepted")
+	}
+}
+
+func TestVerifyAndEvaluateOCSPResponseRequiresCRLForDelegatedResponder(t *testing.T) {
+	issuerFixture := makeCscaTestCert(t, "ocsp-integrated-crl-issuer", nil, cscaCAOptions(1))
+	delegatedFixture := makeDelegatedOCSPTestCert(t, issuerFixture, true, x509.KeyUsageDigitalSignature, false, false)
+	issuerCerts, err := ParseCertificates(issuerFixture.der)
+	if err != nil || len(issuerCerts) != 1 {
+		t.Fatalf("parse issuer: %v", err)
+	}
+	responderCerts, err := ParseCertificates(delegatedFixture.der)
+	if err != nil || len(responderCerts) != 1 {
+		t.Fatalf("parse delegated responder: %v", err)
+	}
+	// The legacy combined entry point must fail closed for delegated responders;
+	// callers must supply an issuer CRL through the strict entry point.
+	basic := makeSignedTestBasicOCSP(t, delegatedFixture)
+	status, err := VerifyAndEvaluateOCSPResponse(cscaConfig(), basic, &responderCerts[0], &issuerCerts[0], &responderCerts[0], cscaTestTime)
+	if err == nil || status != OCSPStatusUnknown {
+		t.Fatalf("delegated responder without CRL was not rejected: status=%q err=%v", status, err)
+	}
+}
