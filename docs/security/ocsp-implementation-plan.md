@@ -78,7 +78,8 @@ Validate CHOICE tags and reject unsupported critical extensions. Do not treat an
 
 Use synthetic certificates and OCSP responses only; no personal passport data is required.
 
-- Valid issuer-signed response: good and revoked.
+- Valid issuer-signed response: good and revoked (an end-to-end authenticated `good` response test is now added; revoked end-to-end coverage remains pending).
+- End-to-end rejection of a tampered issuer-signed OCSP response signature (test added; execution remains pending).
 - Valid delegated responder with OCSP Signing EKU.
 - Delegated responder without OCSP Signing EKU.
 - Untrusted, expired, not-yet-valid, or revoked responder certificate (explicit expired and not-yet-valid rejection tests are now present; responder-certificate revocation checking and its test remain unimplemented).
