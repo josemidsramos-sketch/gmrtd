@@ -355,3 +355,89 @@ func TestVerifyOCSPResponseSignatureRequiresASN1Parser(t *testing.T) {
 		t.Fatal("OCSP signature verification accepted a config without an ASN.1 parser")
 	}
 }
+
+
+// makeAuthenticatedOCSPFixture builds a complete issuer-signed OCSP response
+// whose CertID and freshness fields match the supplied target certificate.
+func makeAuthenticatedOCSPFixture(t *testing.T, issuerFixture, targetFixture cscaTestCert) (*BasicOCSPResponse, []Certificate, []Certificate) {
+	t.Helper()
+	issuer, err := ParseCertificates(issuerFixture.der)
+	if err != nil || len(issuer) != 1 {
+		t.Fatalf("parse OCSP issuer: %v", err)
+	}
+	target, err := ParseCertificates(targetFixture.der)
+	if err != nil || len(target) != 1 {
+		t.Fatalf("parse OCSP target: %v", err)
+	}
+	nameHash := sha256.Sum256(issuer[0].TbsCertificate.Subject.FullBytes)
+	keyHash := sha256.Sum256(issuer[0].TbsCertificate.SubjectPublicKeyInfo.SubjectPublicKey.Bytes)
+
+	var subjectName asn1.RawValue
+	if rest, err := asn1.Unmarshal(issuerFixture.cert.RawSubject, &subjectName); err != nil || len(rest) != 0 {
+		t.Fatalf("parse OCSP issuer subject: %v", err)
+	}
+	data := OCSPResponseData{
+		ResponderID: asn1.RawValue{
+			Class: asn1.ClassContextSpecific, Tag: 1, IsCompound: true,
+			Bytes: subjectName.Bytes,
+		},
+		ProducedAt: cscaTestTime,
+		Responses: []OCSPSingleResponse{{
+			CertID: OCSPCertID{
+				HashAlgorithm: AlgorithmIdentifier{Algorithm: asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 2, 1}},
+				IssuerNameHash: nameHash[:],
+				IssuerKeyHash: keyHash[:],
+				SerialNumber: target[0].TbsCertificate.SerialNumber,
+			},
+			CertStatus: asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0},
+			ThisUpdate: cscaTestTime.Add(-time.Minute),
+			NextUpdate: func() *time.Time { next := cscaTestTime.Add(time.Hour); return &next }(),
+		}},
+	}
+	dataDER, err := asn1.Marshal(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(dataDER)
+	signature, err := ecdsa.SignASN1(rand.Reader, issuerFixture.key, digest[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsedData OCSPResponseData
+	if rest, err := asn1.Unmarshal(dataDER, &parsedData); err != nil || len(rest) != 0 {
+		t.Fatalf("parse signed OCSP ResponseData: %v", err)
+	}
+	basic := &BasicOCSPResponse{
+		TBSResponseData: parsedData,
+		SignatureAlgorithm: AlgorithmIdentifier{Algorithm: asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 2}},
+		Signature: asn1.BitString{Bytes: signature, BitLength: len(signature) * 8},
+	}
+	return basic, issuer, target
+}
+
+func TestVerifyAndEvaluateOCSPResponseAcceptsAuthenticatedGoodStatus(t *testing.T) {
+	issuerFixture := makeCscaTestCert(t, "ocsp-integrated-issuer", nil, cscaCAOptions(0))
+	targetFixture := makeCscaTestCert(t, "ocsp-integrated-target", &issuerFixture, cscaTestOptions{
+		isCA: false,
+		keyUsage: x509.KeyUsageDigitalSignature,
+	})
+	basic, issuer, target := makeAuthenticatedOCSPFixture(t, issuerFixture, targetFixture)
+	status, err := VerifyAndEvaluateOCSPResponse(cscaConfig(), basic, &target[0], &issuer[0], &issuer[0], cscaTestTime)
+	if err != nil || status != OCSPStatusGood {
+		t.Fatalf("expected authenticated good status, got status=%q err=%v", status, err)
+	}
+}
+
+func TestVerifyAndEvaluateOCSPResponseRejectsTamperedSignature(t *testing.T) {
+	issuerFixture := makeCscaTestCert(t, "ocsp-integrated-tampered-issuer", nil, cscaCAOptions(0))
+	targetFixture := makeCscaTestCert(t, "ocsp-integrated-tampered-target", &issuerFixture, cscaTestOptions{
+		isCA: false,
+		keyUsage: x509.KeyUsageDigitalSignature,
+	})
+	basic, issuer, target := makeAuthenticatedOCSPFixture(t, issuerFixture, targetFixture)
+	basic.Signature.Bytes[0] ^= 0x01
+	status, err := VerifyAndEvaluateOCSPResponse(cscaConfig(), basic, &target[0], &issuer[0], &issuer[0], cscaTestTime)
+	if err == nil || status != OCSPStatusUnknown {
+		t.Fatalf("tampered signature was not rejected: status=%q err=%v", status, err)
+	}
+}
