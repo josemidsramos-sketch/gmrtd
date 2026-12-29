@@ -72,6 +72,7 @@ Validate CHOICE tags and reject unsupported critical extensions. Do not treat an
 - Enforce a bounded response size. Embedded-certificate count is not currently parsed or bounded because embedded-certificate extraction and selection are not implemented.
 - Do not accept a delegated responder solely because its subject name matches the ResponderID; verify its certificate and authorization.
 - Do not confuse OCSP response signature validity with trust in the responder.
+- The authenticated combined entry point re-decodes the exact signed `ResponseData` DER before evaluation, so mutable decoded fields cannot diverge from the bytes whose signature was verified.
 - A `good` OCSP status is not proof of full ePassport authentication, Passive Authentication, NFC chip authenticity, or document-holder identity.
 
 ## Required tests before implementation can be considered complete
