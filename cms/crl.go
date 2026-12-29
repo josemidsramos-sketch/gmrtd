@@ -67,7 +67,7 @@ func VerifyCertificateRevocation(config *CMSConfig, crlDER []byte, issuer *Certi
 	if config == nil || config.Hasher == nil || config.Parser == nil || config.ReferenceTime == nil || config.ReferenceTime.IsZero() {
 		return CRLStatusUnknown, fmt.Errorf("CMS config with parser, hasher and explicit reference time is required")
 	}
-	if issuer == nil || len(issuer.Raw) == 0 || serial == nil || serial.Sign() < 0 {
+	if issuer == nil || len(issuer.Raw) == 0 || serial == nil || serial.Sign() <= 0 {
 		return CRLStatusUnknown, fmt.Errorf("valid issuer certificate and serial number are required")
 	}
 	crl, err := ParseCertificateRevocationList(crlDER)
@@ -80,6 +80,17 @@ func VerifyCertificateRevocation(config *CMSConfig, crlDER []byte, issuer *Certi
 	issuerName, err := ParseRDNSequence(issuer.TbsCertificate.Subject.FullBytes)
 	if err != nil { return CRLStatusUnknown, fmt.Errorf("parse issuer subject: %w", err) }
 	if !crlName.Equal(*issuerName) { return CRLStatusUnknown, fmt.Errorf("CRL issuer does not match issuer certificate") }
+	issuerRef := config.ReferenceTime.UTC()
+	issuerNotBefore, issuerNotAfter, err := issuer.TbsCertificate.Validity.Parse()
+	if err != nil { return CRLStatusUnknown, fmt.Errorf("parse issuer certificate validity: %w", err) }
+	if issuerRef.Before(issuerNotBefore) || issuerRef.After(issuerNotAfter) {
+		return CRLStatusUnknown, fmt.Errorf("issuer certificate is not valid at reference time")
+	}
+	basicConstraints, err := issuer.TbsCertificate.Extensions.BasicConstraints()
+	if err != nil { return CRLStatusUnknown, fmt.Errorf("parse issuer basicConstraints: %w", err) }
+	if basicConstraints == nil || !basicConstraints.IsCA {
+		return CRLStatusUnknown, fmt.Errorf("CRL issuer certificate is not a CA")
+	}
 	ku, err := issuer.TbsCertificate.Extensions.KeyUsage()
 	if err != nil { return CRLStatusUnknown, fmt.Errorf("parse issuer keyUsage: %w", err) }
 	if ku == nil || !ku.HasBit(KeyUsageCRLSign) { return CRLStatusUnknown, fmt.Errorf("issuer certificate lacks cRLSign") }
