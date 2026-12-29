@@ -147,7 +147,7 @@ func AuthorizeOCSPResponder(config *CMSConfig, responder, issuer *Certificate, r
 		return fmt.Errorf("delegated OCSP responder is not directly issued by supplied issuer")
 	}
 	pool := &GenericCertPool{}
-	if err := pool.AddCert(issuer.Raw); err != nil {
+	if err := pool.Add([]byte(issuer.Raw)); err != nil {
 		return fmt.Errorf("add supplied OCSP issuer: %w", err)
 	}
 	if _, err := responder.VerifyWithConfig(&local, pool); err != nil {
