@@ -153,6 +153,11 @@ func TestValidateOCSPFreshness(t *testing.T) {
 	if err := ValidateOCSPFreshness(produced, thisUpdate, &nextUpdate, ref); err != nil {
 		t.Fatalf("expected fresh response: %v", err)
 	}
+	// RFC 6960 permits pre-produced responses: producedAt may precede thisUpdate.
+	preProduced := thisUpdate.Add(-time.Minute)
+	if err := ValidateOCSPFreshness(preProduced, thisUpdate, &nextUpdate, ref); err != nil {
+		t.Fatalf("expected valid pre-produced response: %v", err)
+	}
 	if err := ValidateOCSPFreshness(produced, thisUpdate, nil, ref); err == nil {
 		t.Fatal("expected missing nextUpdate rejection")
 	}
