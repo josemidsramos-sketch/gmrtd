@@ -3,6 +3,7 @@ package cms
 import (
 	"encoding/asn1"
 	"testing"
+	"time"
 )
 
 func TestParseCertificateRevocationListRejectsUnusedSignatureBits(t *testing.T) {
