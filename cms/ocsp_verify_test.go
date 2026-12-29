@@ -55,6 +55,21 @@ func makeSignedTestBasicOCSP(t *testing.T, responder cscaTestCert) *BasicOCSPRes
 
 func bigOneForOCSPTest() *big.Int { return big.NewInt(1) }
 
+func TestAuthorizeOCSPResponderAllowsTrustedIssuerAndChecksValidity(t *testing.T) {
+	issuerFixture := makeCscaTestCert(t, "ocsp-trusted-issuer", nil, cscaCAOptions(0))
+	parsed, err := ParseCertificates(issuerFixture.der)
+	if err != nil || len(parsed) != 1 {
+		t.Fatalf("parse issuer certificate: %v", err)
+	}
+	if err := AuthorizeOCSPResponder(cscaConfig(), &parsed[0], &parsed[0], cscaTestTime); err != nil {
+		t.Fatalf("trusted issuer should be authorized as its own responder: %v", err)
+	}
+	expiredReference := cscaTestTime.AddDate(100, 0, 0)
+	if err := AuthorizeOCSPResponder(cscaConfig(), &parsed[0], &parsed[0], expiredReference); err == nil {
+		t.Fatal("issuer responder outside its validity period was accepted")
+	}
+}
+
 func TestVerifyOCSPResponseSignatureAndResponderID(t *testing.T) {
 	responder := makeCscaTestCert(t, "ocsp-responder", nil, cscaCAOptions(0))
 	parsed, err := ParseCertificates(responder.der)
