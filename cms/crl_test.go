@@ -3,6 +3,7 @@ package cms
 import (
 	"crypto/rand"
 	"crypto/x509"
+	"encoding/asn1"
 	"math/big"
 	"testing"
 	"time"
@@ -99,5 +100,25 @@ func TestVerifyCertificateRevocationRejectsAKIMismatch(t *testing.T) {
 	status, err := VerifyCertificateRevocation(cscaConfig(), der, issuer, big.NewInt(42))
 	if err == nil || status != CRLStatusUnknown {
 		t.Fatalf("expected AKI mismatch rejection, got status=%q err=%v", status, err)
+	}
+}
+
+func TestValidateUniqueExtensionsRejectsDuplicateOID(t *testing.T) {
+	ext := Extensions{
+		{ObjectId: asn1.ObjectIdentifier{2, 5, 29, 35}},
+		{ObjectId: asn1.ObjectIdentifier{2, 5, 29, 35}},
+	}
+	if err := validateUniqueExtensions(ext, "CRL"); err == nil {
+		t.Fatal("expected duplicate CRL extension to be rejected")
+	}
+}
+
+func TestValidateUniqueExtensionsAcceptsDistinctOIDs(t *testing.T) {
+	ext := Extensions{
+		{ObjectId: asn1.ObjectIdentifier{2, 5, 29, 35}},
+		{ObjectId: asn1.ObjectIdentifier{2, 5, 29, 20}},
+	}
+	if err := validateUniqueExtensions(ext, "CRL"); err != nil {
+		t.Fatalf("expected distinct CRL extensions to be accepted: %v", err)
 	}
 }
