@@ -441,3 +441,26 @@ func TestVerifyAndEvaluateOCSPResponseRejectsTamperedSignature(t *testing.T) {
 		t.Fatalf("tampered signature was not rejected: status=%q err=%v", status, err)
 	}
 }
+
+func TestVerifyAndEvaluateOCSPResponseUsesSignedResponseData(t *testing.T) {
+	issuerFixture := makeCscaTestCert(t, "ocsp-integrity-issuer", nil, cscaCAOptions(0))
+	targetFixture := makeCscaTestCert(t, "ocsp-integrity-target", &issuerFixture, cscaTestOptions{
+		isCA: false,
+		keyUsage: x509.KeyUsageDigitalSignature,
+	})
+	basic, issuer, target := makeAuthenticatedOCSPFixture(t, issuerFixture, targetFixture)
+
+	// The signed DER still says "good". Mutating the exported decoded struct
+	// must not change the status evaluated by the authenticated entry point.
+	basic.TBSResponseData.Responses[0].CertStatus = asn1.RawValue{
+		Class: asn1.ClassContextSpecific,
+		Tag: 1,
+		IsCompound: true,
+		Bytes: []byte{0x18, 0x0f, 0x32, 0x30, 0x32, 0x36, 0x31, 0x32, 0x32, 0x38, 0x32, 51, 0x30, 0x30, 0x5a},
+	}
+	status, err := VerifyAndEvaluateOCSPResponse(cscaConfig(), basic, &target[0], &issuer[0], &issuer[0], cscaTestTime)
+	if err != nil || status != OCSPStatusGood {
+		t.Fatalf("authenticated evaluation did not use signed ResponseData: status=%q err=%v", status, err)
+	}
+}
+
