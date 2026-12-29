@@ -183,13 +183,28 @@ func AuthorizeOCSPResponder(config *CMSConfig, responder, issuer *Certificate, r
 // BasicOCSPResponse signature before evaluating the target certificate status.
 // The issuer must come from an independently established trusted chain.
 func VerifyAndEvaluateOCSPResponse(config *CMSConfig, basic *BasicOCSPResponse, certificate, issuer, responder *Certificate, referenceTime time.Time) (OCSPStatus, error) {
+	if basic == nil || len(basic.TBSResponseData.Raw) == 0 {
+		return OCSPStatusUnknown, fmt.Errorf("OCSP signed ResponseData DER is required")
+	}
+
+	// Re-decode the exact bytes covered by the signature. BasicOCSPResponse is
+	// an exported, mutable Go value; evaluating its already-decoded fields
+	// would allow those fields to diverge from the signed DER after parsing.
+	var signedData OCSPResponseData
+	rest, err := asn1.Unmarshal(basic.TBSResponseData.Raw, &signedData)
+	if err != nil || len(rest) != 0 || len(signedData.Raw) == 0 {
+		return OCSPStatusUnknown, fmt.Errorf("re-parse signed OCSP ResponseData: %w", err)
+	}
+	authenticated := *basic
+	authenticated.TBSResponseData = signedData
+
 	if err := AuthorizeOCSPResponder(config, responder, issuer, referenceTime); err != nil {
 		return OCSPStatusUnknown, err
 	}
-	if err := VerifyOCSPResponseSignature(config, basic, responder); err != nil {
+	if err := VerifyOCSPResponseSignature(config, &authenticated, responder); err != nil {
 		return OCSPStatusUnknown, err
 	}
-	status, err := EvaluateOCSPCertStatus(config, basic, certificate, issuer, referenceTime)
+	status, err := EvaluateOCSPCertStatus(config, &authenticated, certificate, issuer, referenceTime)
 	if err != nil {
 		return OCSPStatusUnknown, err
 	}
