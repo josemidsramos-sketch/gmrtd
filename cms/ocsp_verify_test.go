@@ -236,7 +236,7 @@ func TestAuthorizeOCSPResponderRejectsDelegatedResponderWithoutOCSPSigningEKU(t 
 func TestAuthorizeOCSPResponderRejectsWrongIssuer(t *testing.T) {
 	issuerFixture := makeCscaTestCert(t, "ocsp-real-issuer", nil, cscaCAOptions(0))
 	wrongIssuerFixture := makeCscaTestCert(t, "ocsp-unrelated-issuer", nil, cscaCAOptions(0))
-	delegated := makeDelegatedOCSPTestCert(t, issuerFixture, true)
+	delegated := makeDelegatedOCSPTestCert(t, issuerFixture, true, x509.KeyUsageDigitalSignature, false)
 	wrongIssuer, err := ParseCertificates(wrongIssuerFixture.der)
 	if err != nil || len(wrongIssuer) != 1 { t.Fatalf("parse unrelated issuer certificate: %v", err) }
 	responder, err := ParseCertificates(delegated.der)
