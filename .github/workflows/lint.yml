@@ -46,6 +46,9 @@ jobs:
       - name: gofmt
         run: make fmt
 
+      - name: Go tests (race detector)
+        run: go test -race ./...
+
       - name: Install staticcheck
         run: go install honnef.co/go/tools/cmd/staticcheck@v0.8.1
 

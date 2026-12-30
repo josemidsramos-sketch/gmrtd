@@ -5,7 +5,8 @@
 // This package provides basic support for CMS/X509 to support MRTD use-cases.
 //
 // Notes:
-// - Revocation checks not supported
+// - CRL and OCSP revocation primitives are available, but callers must provide trusted issuers and revocation evidence.
+// - Full automatic revocation discovery, embedded OCSP responder selection, and all CRL scope mechanisms are not supported.
 package cms
 
 /*
