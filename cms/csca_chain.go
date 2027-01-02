@@ -38,7 +38,9 @@ func VerifyCscaChain(config *CMSConfig, leafDER, candidateDER, trustAnchorDER []
 		options.MaxCandidates = 256
 	}
 
-	leafCerts, err := ParseCertificates(leafDER)
+	// A leaf input must contain exactly one certificate. Parse at most two so
+	// oversized concatenated input cannot force an unbounded certificate scan.
+	leafCerts, err := parseCertificatesBounded(leafDER, 2)
 	if err != nil {
 		return nil, fmt.Errorf("parse leaf certificate: %w", err)
 	}
