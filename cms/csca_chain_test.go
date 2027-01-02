@@ -455,16 +455,16 @@ func TestVerifyCscaChainDoesNotCountSelfIssuedIntermediateForPathLen(t *testing.
 	// A self-issued (but not self-signed) CA certificate has the same subject
 	// and issuer name. RFC 5280 pathLenConstraint does not count it.
 	intermediateTemplate := &x509.Certificate{
-		SerialNumber: serial,
-		Subject: root.cert.Subject,
-		NotBefore: cscaTestTime.Add(-24 * time.Hour),
-		NotAfter: cscaTestTime.Add(24 * time.Hour),
+		SerialNumber:          serial,
+		Subject:               root.cert.Subject,
+		NotBefore:             cscaTestTime.Add(-24 * time.Hour),
+		NotAfter:              cscaTestTime.Add(24 * time.Hour),
 		BasicConstraintsValid: true,
-		IsCA: true,
-		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
-		MaxPathLen: 0,
-		MaxPathLenZero: true,
-		SubjectKeyId: []byte{0x71, 0x72, 0x73, 0x74},
+		IsCA:                  true,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		MaxPathLen:            0,
+		MaxPathLenZero:        true,
+		SubjectKeyId:          []byte{0x71, 0x72, 0x73, 0x74},
 	}
 	intermediateDER, err := x509.CreateCertificate(rand.Reader, intermediateTemplate, root.cert, &intermediateKey.PublicKey, root.key)
 	if err != nil {
