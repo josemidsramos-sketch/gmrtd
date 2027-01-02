@@ -123,6 +123,17 @@ func TestVerifyCscaChainValidDirectAndIntermediatePaths(t *testing.T) {
 	}
 }
 
+func TestVerifyCscaChainBoundsLeafCertificateParsing(t *testing.T) {
+	root := makeCscaTestCert(t, "root", nil, cscaCAOptions(0))
+	leafBundle := append(bytes.Clone(root.der), root.der...)
+	leafBundle = append(leafBundle, root.der...)
+
+	_, err := VerifyCscaChain(cscaConfig(), leafBundle, nil, root.der, CscaChainOptions{})
+	if err == nil || !strings.Contains(err.Error(), "certificate candidate limit exceeded") {
+		t.Fatalf("expected bounded leaf parsing to reject oversized certificate bundle, got: %v", err)
+	}
+}
+
 func TestVerifyCscaChainRejectsMissingOrMalformedInputs(t *testing.T) {
 	cfg := cscaConfig()
 	tests := []struct {
