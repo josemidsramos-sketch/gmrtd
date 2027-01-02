@@ -318,3 +318,48 @@ func TestVerifyCscaChainRejectsUnknownCriticalExtension(t *testing.T) {
 		t.Fatal("expected unknown critical extension rejection")
 	}
 }
+
+
+func TestVerifyCscaChainDoesNotCountSelfIssuedIntermediateForPathLen(t *testing.T) {
+	root := makeCscaTestCert(t, "root", nil, cscaCAOptions(0))
+	intermediateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 120))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A self-issued (but not self-signed) CA certificate has the same subject
+	// and issuer name. RFC 5280 pathLenConstraint does not count it.
+	intermediateTemplate := &x509.Certificate{
+		SerialNumber: serial,
+		Subject: root.cert.Subject,
+		NotBefore: cscaTestTime.Add(-24 * time.Hour),
+		NotAfter: cscaTestTime.Add(24 * time.Hour),
+		BasicConstraintsValid: true,
+		IsCA: true,
+		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		MaxPathLen: 0,
+		MaxPathLenZero: true,
+		SubjectKeyId: []byte{0x71, 0x72, 0x73, 0x74},
+	}
+	intermediateDER, err := x509.CreateCertificate(rand.Reader, intermediateTemplate, root.cert, &intermediateKey.PublicKey, root.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intermediateParsed, err := x509.ParseCertificate(intermediateDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intermediate := cscaTestCert{der: intermediateDER, cert: intermediateParsed, key: intermediateKey}
+	leaf := makeCscaTestCert(t, "leaf", &intermediate, cscaCAOptions(0))
+
+	path, err := VerifyCscaChain(cscaConfig(), leaf.der, intermediate.der, root.der, CscaChainOptions{})
+	if err != nil {
+		t.Fatalf("self-issued intermediate should not consume pathLenConstraint: %v", err)
+	}
+	if len(path) != 2 || !bytes.Equal(path[0], intermediate.der) || !bytes.Equal(path[1], root.der) {
+		t.Fatalf("unexpected path returned: got %d certificates", len(path))
+	}
+}
