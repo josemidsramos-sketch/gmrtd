@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+
+	"github.com/gmrtd/gmrtd/utils"
 )
 
 // CscaChainOptions bounds path construction. Zero values select conservative defaults.
@@ -43,22 +45,18 @@ func VerifyCscaChain(config *CMSConfig, leafDER, candidateDER, trustAnchorDER []
 	if len(leafCerts) != 1 {
 		return nil, fmt.Errorf("leaf must contain exactly one certificate")
 	}
-	var candidates []Certificate
-	if len(candidateDER) > 0 {
-		candidates, err = ParseCertificates(candidateDER)
-		if err != nil {
-			return nil, fmt.Errorf("parse candidate certificates: %w", err)
-		}
+	remaining := options.MaxCandidates
+	candidates, err := parseCertificatesBounded(candidateDER, remaining)
+	if err != nil {
+		return nil, fmt.Errorf("parse candidate certificates: %w", err)
 	}
-	anchors, err := ParseCertificates(trustAnchorDER)
+	remaining -= len(candidates)
+	anchors, err := parseCertificatesBounded(trustAnchorDER, remaining)
 	if err != nil {
 		return nil, fmt.Errorf("parse explicit trust anchors: %w", err)
 	}
 	if len(anchors) == 0 {
 		return nil, fmt.Errorf("at least one explicit trust anchor is required")
-	}
-	if len(candidates)+len(anchors) > options.MaxCandidates {
-		return nil, fmt.Errorf("certificate candidate limit exceeded")
 	}
 	visited := make(map[[32]byte]bool)
 	var walk func(Certificate, int, int) ([][]byte, error)
@@ -77,10 +75,7 @@ func VerifyCscaChain(config *CMSConfig, leafDER, candidateDER, trustAnchorDER []
 		if err != nil {
 			return nil, fmt.Errorf("parse child AKI: %w", err)
 		}
-		if aki == nil || len(aki.KeyIdentifier) == 0 {
-			return nil, fmt.Errorf("child certificate has no AKI keyIdentifier")
-		}
-		if len(aki.AuthorityCertIssuer) > 0 || len(aki.AuthorityCertSerialNumber) > 0 {
+		if aki != nil && (len(aki.AuthorityCertIssuer) > 0 || len(aki.AuthorityCertSerialNumber) > 0) {
 			return nil, fmt.Errorf("AKI authorityCertIssuer/serial matching is not supported; refusing ambiguous path")
 		}
 
@@ -89,16 +84,18 @@ func VerifyCscaChain(config *CMSConfig, leafDER, candidateDER, trustAnchorDER []
 		allIssuers = append(allIssuers, anchors...)
 		parents := make([]Certificate, 0)
 		for _, poolCert := range allIssuers {
-			ski, skiErr := poolCert.TbsCertificate.Extensions.SubjectKeyIdentifier()
-			if skiErr != nil {
-				return nil, fmt.Errorf("parse candidate SKI: %w", skiErr)
+			if aki != nil && len(aki.KeyIdentifier) > 0 {
+				ski, skiErr := poolCert.TbsCertificate.Extensions.SubjectKeyIdentifier()
+				if skiErr != nil {
+					return nil, fmt.Errorf("parse candidate SKI: %w", skiErr)
+				}
+				// SKI is a useful selector when present. Its absence is not, by itself,
+				// proof that a DN/signature-matching issuer is invalid.
+				if ski != nil && !bytes.Equal(*ski, aki.KeyIdentifier) {
+					continue
+				}
 			}
-			if ski != nil && bytes.Equal(*ski, aki.KeyIdentifier) {
-				parents = append(parents, poolCert)
-			}
-		}
-		if len(parents) == 0 {
-			return nil, fmt.Errorf("no issuer candidate matches child AKI")
+			parents = append(parents, poolCert)
 		}
 
 		childIssuer, err := ParseRDNSequence(current.TbsCertificate.Issuer.FullBytes)
@@ -142,7 +139,16 @@ func VerifyCscaChain(config *CMSConfig, leafDER, candidateDER, trustAnchorDER []
 			if isAnchor {
 				return [][]byte{bytes.Clone(parent.Raw)}, nil
 			}
-			rest, walkErr := walk(*parent, depth+1, caBelow+1)
+			nextCABelow := caBelow
+			selfIssued, selfIssuedErr := isSelfIssued(parent)
+			if selfIssuedErr != nil {
+				lastErr = selfIssuedErr
+				continue
+			}
+			if !selfIssued {
+				nextCABelow++
+			}
+			rest, walkErr := walk(*parent, depth+1, nextCABelow)
 			if walkErr != nil {
 				lastErr = walkErr
 				continue
@@ -156,6 +162,37 @@ func VerifyCscaChain(config *CMSConfig, leafDER, candidateDER, trustAnchorDER []
 	}
 
 	return walk(leafCerts[0], 0, 0)
+}
+
+// parseCertificatesBounded stops before parsing more than max certificates, so the
+// candidate limit also bounds ASN.1 parsing work and allocation.
+func parseCertificatesBounded(data []byte, max int) ([]Certificate, error) {
+	certs := make([]Certificate, 0)
+	for len(data) > 0 {
+		if len(certs) >= max {
+			return nil, fmt.Errorf("certificate candidate limit exceeded")
+		}
+		var cert Certificate
+		remaining, err := utils.ParseAsn1Ex(data, &cert)
+		if err != nil {
+			return nil, err
+		}
+		certs = append(certs, cert)
+		data = remaining
+	}
+	return certs, nil
+}
+
+func isSelfIssued(cert *Certificate) (bool, error) {
+	issuer, err := ParseRDNSequence(cert.TbsCertificate.Issuer.FullBytes)
+	if err != nil {
+		return false, fmt.Errorf("parse issuer DN: %w", err)
+	}
+	subject, err := ParseRDNSequence(cert.TbsCertificate.Subject.FullBytes)
+	if err != nil {
+		return false, fmt.Errorf("parse subject DN: %w", err)
+	}
+	return issuer.Equal(*subject), nil
 }
 
 func validateCscaCAProfile(config *CMSConfig, cert *Certificate) error {
