@@ -465,6 +465,7 @@ func TestVerifyCscaChainDoesNotCountSelfIssuedIntermediateForPathLen(t *testing.
 		MaxPathLen:            0,
 		MaxPathLenZero:        true,
 		SubjectKeyId:          []byte{0x71, 0x72, 0x73, 0x74},
+		AuthorityKeyId:        append([]byte(nil), root.cert.SubjectKeyId...),
 	}
 	intermediateDER, err := x509.CreateCertificate(rand.Reader, intermediateTemplate, root.cert, &intermediateKey.PublicKey, root.key)
 	if err != nil {
